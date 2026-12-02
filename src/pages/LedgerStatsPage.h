@@ -54,7 +54,6 @@ private:
 
     SingleSelectFilter* m_periodFilter;  // CheckBox样式单选组件
     QTableWidget* m_categoryTable;
-    QTableWidget* m_deptTable;
 
     QPushButton* m_exportLedgerBtn;  // 台账导出按钮
 };

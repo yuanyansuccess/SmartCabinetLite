@@ -136,8 +136,6 @@ FaceRecognitionService::FaceMatchResult FaceRecognitionService::matchFace(
         int userId = 0;
         QString username;
         QString realName;
-        QString workNo;
-        QString department;
         double similarity = 0.0;     // 余弦相似度
         double euclideanDist = 0.0;  // 欧氏距离（越小越相似）
     };
@@ -160,8 +158,6 @@ FaceRecognitionService::FaceMatchResult FaceRecognitionService::matchFace(
                 obj["userId"].toInt(),
                 obj["username"].toString(),
                 obj["realName"].toString(),
-                obj["workNo"].toString(),
-                obj["department"].toString(),
                 sim,
                 dist
             });
@@ -186,7 +182,7 @@ FaceRecognitionService::FaceMatchResult FaceRecognitionService::matchFace(
 
     auto& best = candidates[0];
     double secondSim = candidates.size() > 1 ? candidates[1].similarity : 0;
-    QString secondUser = candidates.size() > 1 ? candidates[1].workNo : "";
+    QString secondUser = candidates.size() > 1 ? candidates[1].realName : "";
 
   // 单人脸严格策略：系统仅1人脸时必须达到更高门槛
     // 只有1个候选时无法做第二名差距检查(marginThreshold)，
@@ -237,7 +233,7 @@ FaceRecognitionService::FaceMatchResult FaceRecognitionService::matchFace(
         result.success = true;
         FaceRecogLogDAO().insertLog({ SC::FACE_RESULT_SUCCESS, best.similarity, best.euclideanDist,
                                       effThreshold, effMode, candidateCnt,
-                                      int(recogTimer.elapsed()), best.workNo,
+                                      int(recogTimer.elapsed()), best.realName,
                                       secondSim, secondUser, quality });
     } else {
         // 区分"陌生人"与"质量不足"：
@@ -282,8 +278,6 @@ FaceRecognitionService::FaceMatchResult FaceRecognitionService::matchFace(
     result.userId = best.userId;
     result.username = best.username;
     result.realName = best.realName;
-    result.workNo = best.workNo;
-    result.department = best.department;
     result.similarity = best.similarity;
     result.message = QStringLiteral("识别成功，相似度: %1%% 距离: %2")
                       .arg(best.similarity * 100, 0, 'f', 1)
@@ -300,19 +294,13 @@ FaceRecognitionService::FaceMatchResult FaceRecognitionService::matchFace(
     result.role = user["role"].toString();
     // 强制改密标志：初始口令用户刷脸登录时同样须提示修改，避免绕过改密
     result.mustChangePwd = user["mustChangePwd"].toInt();
-    // 安全回填：getAllFaceFeatures可能缺少workNo/department，从findById补全
-    if (result.workNo.isEmpty() && !user["workNo"].toString().isEmpty())
-        result.workNo = user["workNo"].toString();
-    if (result.department.isEmpty() && !user["department"].toString().isEmpty())
-        result.department = user["department"].toString();
-
     return result;
 }
 
 /**
  * @brief 在已录入人脸列表中找出与采集特征最相似的用户
  * @param faceDescriptor 采集到的人脸特征串（512维，逗号分隔）
- * @param enrolledFaces 已录入人脸列表，元素须含 userId/username/realName/workNo/department/faceFeature 字段
+ * @param enrolledFaces 已录入人脸列表，元素须含 userId/username/realName/faceFeature 字段
  * @param excludeUserId 需排除的用户ID：重新录入本人人脸时传本人ID，使他不与自己比对
  * @param similarityThreshold 判定为同一张脸的余弦相似度下限
  * @return 相似度最高者的信息；duplicated 为 false 表示库内没有其他账户持有同一张脸
@@ -340,8 +328,6 @@ FaceRecognitionService::FaceDuplicateInfo FaceRecognitionService::findBestMatch(
             best.userId = ownerId;
             best.username = obj["username"].toString();
             best.realName = obj["realName"].toString();
-            best.workNo = obj["workNo"].toString();
-            best.department = obj["department"].toString();
         }
     }
 
@@ -350,13 +336,12 @@ FaceRecognitionService::FaceDuplicateInfo FaceRecognitionService::findBestMatch(
 }
 
 /**
- * @brief 生成命中者的可读标识，形如「张三（工号 CF001）」
+ * @brief 生成命中者的可读标识，优先姓名，缺姓名时退回登录账号
  * @return 可直接展示给管理员的归属人说明；姓名与账号均为空时返回"未知用户"
  */
 QString FaceRecognitionService::FaceDuplicateInfo::ownerText() const {
     QString owner = realName.isEmpty() ? username : realName;
     if (owner.isEmpty()) owner = QStringLiteral("未知用户");
-    if (!workNo.isEmpty()) owner += QStringLiteral("（工号 %1）").arg(workNo);
     return owner;
 }
 
@@ -427,13 +412,9 @@ bool FaceRecognitionService::deleteFace(int userId) {
 }
 
 /**
- * @brief 查询全部已录入人脸的用户
- * @return 元素含 userId、realName、faceFeature 的数组
- */
-/**
  * @brief 获取所有已录入人脸
  * @param activeOnly true=仅启用账户（登录匹配用）；false=全部未注销账户（录入查重用）
- * @return 用户人脸数组，元素含 userId/username/realName/workNo/department/faceFeature
+ * @return 用户人脸数组，元素含 userId/username/realName/faceFeature
  */
 QJsonArray FaceRecognitionService::getAllEnrolledFaces(bool activeOnly) {
     UserDAO dao;

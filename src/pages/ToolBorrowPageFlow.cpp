@@ -82,12 +82,6 @@ void ToolBorrowPage::onBorrowConfirm() {
         MessageDialog::showError(this, QStringLiteral("错误"), QStringLiteral("请先登录"));
         return;
     }
-    // 必须先选择任务类型才能借用（引导用户）
-    if (m_selectedTypeIds.isEmpty()) {
-        MessageDialog::showWarning(this, QStringLiteral("请选择任务类型"),
-            QStringLiteral("请先点击「任务类型」下拉框选择对应的任务类型，\n系统将根据任务类型智能推荐工具。"));
-        return;
-    }
     if (m_selectedTools.isEmpty()) {
         MessageDialog::showError(this, QStringLiteral("错误"), QStringLiteral("请先选择要借用的工具"));
         return;
@@ -206,8 +200,8 @@ void ToolBorrowPage::showBorrowConfirmDialog() {
     // 借用人信息 + 归还时间
     auto* infoRow = new QHBoxLayout();
     infoRow->setSpacing(24);
-    auto* userInfo = new QLabel(QStringLiteral("借用人：%1（%2）")
-        .arg(m_user["realName"].toString(), m_user["workNo"].toString()));
+    auto* userInfo = new QLabel(QStringLiteral("借用人：%1")
+        .arg(m_user["realName"].toString()));
     userInfo->setStyleSheet(StyleHelper::textStyle(StyleHelper::Token::FontLabel, StyleHelper::textColor(), 600));
     auto* retInfo = new QLabel(QStringLiteral("预计归还：%1").arg(m_pendingReturnTime));
     retInfo->setStyleSheet("" + StyleHelper::fontSize(StyleHelper::Token::FontLabel) + ";color:#f57c00;font-weight:600;background:transparent;");
@@ -362,10 +356,7 @@ void ToolBorrowPage::executeBorrow() {
         }
         ++seqIndex;
         // 使用每个工具自己的 quantity，而非统一的 m_pendingQuantity
-        // reason为用户选中的任务类型名称列表，保持归还页"任务类型"列与借用时一致
-        QString reason = m_selectedTypeNames.isEmpty()
-            ? QStringLiteral("任务借用")
-            : m_selectedTypeNames.join("、");
+        QString reason = QStringLiteral("工具借用");
         // 展开清单时已保存 mappingId，直接沿用可避免借用记录与实际位置不一致
         int borrowMappingId = tool.mappingId;
         if (borrowMappingId <= 0) {
@@ -456,6 +447,3 @@ void ToolBorrowPage::executeBorrow() {
 
 }
 
-
-
-/** 任务类型按钮点击（显示下拉面板） */

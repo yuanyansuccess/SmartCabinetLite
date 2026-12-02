@@ -1626,6 +1626,14 @@ void EdgeSimulator::processLine(const QByteArray& line)
             }
             QTimer::singleShot(delay, this, [this, scene] { replyScene(scene); });
         }
+    } else if (type == QStringLiteral("light_req")) {
+        // 灯光控制帧：一键清理不开柜门，只开灯照亮柜内供识别。
+        // 模拟器代答 IO 板，灯光不受摄像头闸门约束（闸门只拦开柜），收到即回成功。
+        const QString id = frame["request_id"].toString();
+        const QString action = frame["action"].toString();
+        logEvent(QString(QStringLiteral("收到light_req（action=%1）→ 回 light_ack（result=1，模拟 IO 板执行成功）"))
+                     .arg(action));
+        QTimer::singleShot(200, this, [this, id] { sendFrame(buildLightAckFrame(id, true, QString())); });
     } else if (type == QStringLiteral("open_req")) {
         // 开箱协议（3.7）：按回应策略配置回应——
         // 自动成功=模拟真实边缘机（摄像头异常时联动拒绝）；固定失败=纯粹回 result=0（测上位机失败分支）；
@@ -1778,6 +1786,24 @@ QJsonObject EdgeSimulator::buildOpenAckFrame(const QString& requestId, bool succ
 {
     QJsonObject frame;
     frame["type"] = QStringLiteral("open_ack");
+    frame["request_id"] = requestId;
+    frame["result"] = success ? 1 : 0;
+    frame["message"] = message;
+    return frame;
+}
+
+/**
+ * @brief 构造一条 light_ack 帧（柜内照明控制结果，由模拟器代答 IO 板）
+ * @param requestId 与灯光请求配对的编号
+ * @param success   true=灯光已开或已关，false=控制失败
+ * @param message   失败原因（success=true 时传空串）
+ * @return 含 type/request_id/result/message 四字段的帧对象，result 为 1 或 0
+ */
+QJsonObject EdgeSimulator::buildLightAckFrame(const QString& requestId, bool success,
+                                              const QString& message)
+{
+    QJsonObject frame;
+    frame["type"] = QStringLiteral("light_ack");
     frame["request_id"] = requestId;
     frame["result"] = success ? 1 : 0;
     frame["message"] = message;

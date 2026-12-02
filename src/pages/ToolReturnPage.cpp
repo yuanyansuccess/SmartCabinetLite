@@ -11,6 +11,7 @@
 #include "components/DrawerOpeningDialog.h"
 #include "components/VerifyAlertDialog.h"
 #include "components/ResultDialog.h"
+#include "components/BaseDialog.h"  // drainEventDispatch：exec 前排空事件派发
 #include "services/ReturnService.h"
 #include "components/MessageDialog.h"
 #include "common/AppConfig.h"   // 获取本机机组ID
@@ -97,15 +98,14 @@ void ToolReturnPage::setUser(const QJsonObject& user) {
 void ToolReturnPage::refresh() {
     if (!m_user.isEmpty()) {
         m_userNameLabel->setText(m_user["realName"].toString("--"));
-        m_workNoLabel->setText(m_user["workNo"].toString("--"));
-        // 所属机组显示本机机组名（与借用页一致），而非用户部门
+        // 所属机组显示本机机组名（与借用页一致）
         int groupId = AppConfig::instance().localMachineGroupId();
         if (groupId > 0) {
             db::ToolDAO dao;
             QJsonObject mg = dao.getMachineGroupById(groupId);
-            m_deptLabel->setText(mg["groupName"].toString("--"));
+            m_groupLabel->setText(mg["groupName"].toString("--"));
         } else {
-            m_deptLabel->setText(QStringLiteral("未配置"));
+            m_groupLabel->setText(QStringLiteral("未配置"));
         }
     }
     m_dateLabel->setText(QDate::currentDate().toString(SC::DATE_FORMAT));
@@ -118,8 +118,7 @@ void ToolReturnPage::refresh() {
 void ToolReturnPage::setupUI() {
     // 桥接.ui控件（业务逻辑沿用m_成员，零改动）
     m_userNameLabel = ui->userNameLabel;
-    m_workNoLabel = ui->workNoLabel;
-    m_deptLabel = ui->deptLabel;
+    m_groupLabel = ui->groupLabel;
     m_dateLabel = ui->dateLabel;
     m_table = ui->table;
     m_paginationBar = ui->paginationBar;
@@ -212,7 +211,7 @@ void ToolReturnPage::loadRecords() {
 
         m_table->setItem(i, 4, new QTableWidgetItem(QString::number(r["borrowQty"].toInt())));
 
-        // 任务类型：字段名与DAO返回的borrowReason一致（原误用reason导致永远显示--）
+        // 借用原因：字段名与DAO返回的borrowReason一致
         // 空值显示"--"（不默认填成"任务借用"，让数据真实性可见）
         QString borrowReason = r["borrowReason"].toString();
         if (borrowReason.isEmpty()) borrowReason = QStringLiteral("--");
@@ -361,8 +360,8 @@ void ToolReturnPage::showReturnConfirmDialog() {
     // 归还人信息
     auto* infoRow = new QHBoxLayout();
     infoRow->setSpacing(24);
-    auto* userInfo = new QLabel(QStringLiteral("归还人：%1（%2）")
-        .arg(m_user["realName"].toString(), m_user["workNo"].toString()));
+    auto* userInfo = new QLabel(QStringLiteral("归还人：%1")
+        .arg(m_user["realName"].toString()));
     userInfo->setStyleSheet(StyleHelper::textStyle(StyleHelper::Token::FontLabel, StyleHelper::textColor(), 600));
     auto* totalInfo = new QLabel(QStringLiteral("共归还 %1 件工具").arg(totalQty));
     totalInfo->setStyleSheet("" + StyleHelper::fontSize(StyleHelper::Token::FontLabel) + ";color:#43a047;font-weight:600;background:transparent;");
@@ -550,5 +549,7 @@ void ToolReturnPage::showReturnSuccessDialog(const ReturnService::Result& result
     dlg.bodyLayout()->addWidget(detailFrame);
 
     dlg.addFinishButtonRow(QStringLiteral("确定"), StyleHelper::buttonPrimary(), 0);
+    // 弹窗多由归还执行按钮的派发栈触发，先排空本轮派发再 exec，避免压在派发栈上
+    BaseDialog::drainEventDispatch();
     dlg.exec();
 }

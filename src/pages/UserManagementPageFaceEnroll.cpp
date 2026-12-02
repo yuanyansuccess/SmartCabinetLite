@@ -29,7 +29,6 @@
 #include <QFrame>
 #include <QPushButton>
 #include <QLabel>
-#include <QSet>  // loadDepartments选中状态保留
 #include <QTimer>  // 人脸录入成功延迟关闭
 #include <QDateTime>  // 方位检测时间戳
 #include <functional>  // std::function
@@ -172,10 +171,7 @@ void UserManagementPage::buildFaceEnrollHeader(const User& user, QVBoxLayout* cl
     nameCol->setSpacing(2);
     auto* nameLbl = new QLabel(user.realName);
     nameLbl->setStyleSheet("" + StyleHelper::fontSize(StyleHelper::Token::FontInput) + ";font-weight:700;color:#333;background:transparent;");
-    auto* metaLbl = new QLabel(QString("%1  %2").arg(user.workNo, user.department));
-    metaLbl->setStyleSheet(StyleHelper::textStyle(StyleHelper::Token::FontSmall, StyleHelper::textMuted()));
     nameCol->addWidget(nameLbl);
-    nameCol->addWidget(metaLbl);
     infoRow->addWidget(avatar);
     infoRow->addLayout(nameCol);
     infoRow->addStretch();
@@ -663,7 +659,7 @@ void UserManagementPage::onFaceConfirmSave(FaceEnrollCtx& ctx) {
 /**
  * @brief 查重命中后的统一提示：停止本次采集、切回可重新采集状态并说明该脸归属谁
  * @param ctx 本次人脸录入会话上下文
- * @param ownerText 该人脸的归属人标识，形如「张三（工号 CF001）」
+ * @param ownerText 该人脸的归属人姓名
  * @param similarity 与归属人特征的相似度，取值 0~1，界面按百分比展示
  * @note 采集过程中与保存时两条拦截路径共用本方法，保证两处界面表现与文案完全一致；
  *       特征与采集进度在此丢弃并把"开始人脸录入"按钮恢复出来，管理员可换人重新采集。
@@ -707,9 +703,8 @@ void UserManagementPage::showFaceDuplicateHint(FaceEnrollCtx& ctx,
  * @brief /** 查看/重新录入/清除人脸 【⑧ 已录入用户的人脸查看与清除
  * @param userId 用户唯一标识 user_id
  * @param realName 用户真实姓名
- * @param workNo 工号字符串
  */
-void UserManagementPage::onFaceEnrolledClick(int userId, const QString& realName, const QString& workNo) {
+void UserManagementPage::onFaceEnrolledClick(int userId, const QString& realName) {
     UserController ctrl;
     User user = ctrl.getUserById(userId);
     if (user.userId == 0) return;
@@ -721,7 +716,7 @@ void UserManagementPage::onFaceEnrolledClick(int userId, const QString& realName
     auto* cl = dlg->contentLayout();
     cl->setSpacing(16);
 
-    // 用户信息行（头像 + 姓名/工号）
+    // 用户信息行（头像 + 姓名）
     auto* infoRow = new QHBoxLayout();
     infoRow->setSpacing(14);
 
@@ -735,10 +730,7 @@ void UserManagementPage::onFaceEnrolledClick(int userId, const QString& realName
     nameCol->setSpacing(4);
     auto* nameLbl = new QLabel(realName);
     nameLbl->setStyleSheet("" + StyleHelper::fontSize(StyleHelper::Token::FontTitle) + ";font-weight:700;color:#333;background:transparent;");
-    auto* metaLbl = new QLabel(QString("%1  %2").arg(workNo, user.department));
-    metaLbl->setStyleSheet(StyleHelper::textStyle(StyleHelper::Token::FontBody, StyleHelper::textMuted()));
     nameCol->addWidget(nameLbl);
-    nameCol->addWidget(metaLbl);
 
     infoRow->addWidget(avatar);
     infoRow->addLayout(nameCol);

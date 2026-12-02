@@ -15,33 +15,18 @@
 namespace db {
 
 namespace {
-/**
- * @brief 生成部门名称的查询列表达式
- * @return 可直接拼在 SELECT 列表中的 department_name 列表达式，
- *         用户未分配部门或部门名为空时回填占位文案
- */
-QString deptNameColumn()
-{
-    return QStringLiteral("COALESCE(NULLIF(d.dept_name, ''), '%1') AS department_name ")
-        .arg(QStringLiteral("未分配"));
-}
-
-// 用户主信息的公共列清单与表关联：按账号查、按用户ID查、按实体查多处共用，
+// 用户主信息的公共列清单：按账号查、按用户ID查、按姓名查、按实体查多处共用，
 // 改字段时只改这一处，避免漏改一处造成字段错位。
-// 部门名称统一用 department_name 作列别名，与实体转换 fromQuery 保持一致。
 const QString USER_SELECT =
     QStringLiteral("SELECT u.user_id, u.username, u.password_hash, u.password_salt, u.real_name, "
-                   "u.role, u.must_change_pwd, u.work_no, u.dept_id, ") +
-    deptNameColumn() +
-    QStringLiteral(", u.phone, u.email, u.face_feature, u.status, "
+                   "u.role, u.must_change_pwd, u.face_feature, u.status, "
                    "u.last_login_at, u.created_at, u.updated_at "
-                   "FROM sys_user u "
-                   "LEFT JOIN sys_department d ON u.dept_id = d.dept_id ");
+                   "FROM sys_user u ");
 
 /**
  * @brief 把用户查询的一行组装成结果对象
  * @param query 已执行到当前行的查询，取值列与 USER_SELECT 的列一致
- * @return 含用户各字段（userId/username/realName/department 等）的对象
+ * @return 含用户各字段（userId/username/realName 等）的对象
  */
 QJsonObject userJsonFromQuery(const QSqlQuery& query)
 {
@@ -53,11 +38,6 @@ QJsonObject userJsonFromQuery(const QSqlQuery& query)
     user["realName"]      = query.value("real_name").toString();
     user["role"]          = query.value("role").toString();
     user["mustChangePwd"] = query.value("must_change_pwd").toInt();
-    user["workNo"]        = query.value("work_no").toString();
-    user["deptId"]        = query.value("dept_id").toInt();
-    user["department"]    = query.value("department_name").toString();
-    user["phone"]         = query.value("phone").toString();
-    user["email"]         = query.value("email").toString();
     user["faceFeature"]   = query.value("face_feature").toString();
     user["status"]        = query.value("status").toString();
     user["lastLoginAt"]   = query.value("last_login_at").toString();
@@ -79,34 +59,14 @@ User UserDAO::fromQuery(const QSqlQuery& q) {
     u.passwordHash = q.value("password_hash").toString();
     u.passwordSalt = q.value("password_salt").toString();
     u.realName     = q.value("real_name").toString();
-    u.workNo       = q.value("work_no").toString();
-    u.deptId       = q.value("dept_id").toInt();
-    // 部门名称来自 SELECT 中 d.dept_name 的别名，用户表本身不存部门名称
-    u.department   = q.value("department_name").toString();
     u.role         = q.value("role").toString();
     u.mustChangePwd = q.value("must_change_pwd").toInt();
     u.faceFeature  = q.value("face_feature").toString();
-    u.phone        = q.value("phone").toString();
-    u.email        = q.value("email").toString();
     u.status       = q.value("status").toString();
     u.lastLoginAt  = q.value("last_login_at").toDateTime();
     u.createdAt    = q.value("created_at").toDateTime();
     u.updatedAt    = q.value("updated_at").toDateTime();
     return u;
-}
-
-/**
- * @brief 按部门名称解析部门ID
- * @param deptId 调用方已给出的部门ID，大于0时直接采用
- * @param deptName 部门名称，仅在 deptId 无效时用于反查 sys_department
- * @return 有效的部门ID；名称为空或库中不存在该部门时返回0
- */
-int UserDAO::resolveDeptId(int deptId, const QString& deptName) {
-    if (deptId > 0) return deptId;
-    const QString name = deptName.trimmed();
-    if (name.isEmpty()) return 0;
-    QSqlQuery q = query("SELECT dept_id FROM sys_department WHERE dept_name = ? LIMIT 1", {name});
-    return q.next() ? q.value(0).toInt() : 0;
 }
 
 /**
@@ -140,12 +100,31 @@ QJsonObject UserDAO::findById(int userId) {
 }
 
 /**
+ * @brief 按姓名查询用户（姓名查重：注销账户不算重名，禁用账户算重名）
+ * @param name 待查询的姓名
+ * @param excludeUserId 编辑场景排除自身，大于0时生效
+ * @return 命中的用户对象；无匹配时返回空对象
+ */
+QJsonObject UserDAO::findUserByRealName(const QString& name, int excludeUserId) {
+    QSqlDatabase db = getDb();
+    QSqlQuery query(db);
+    QString sql = QString(USER_SELECT)
+                  + "WHERE u.real_name = :name AND u.status != 'deleted'";
+    if (excludeUserId > 0) sql += QStringLiteral(" AND u.user_id != :excludeId");
+    query.prepare(sql);
+    query.bindValue(":name", name);
+    if (excludeUserId > 0) query.bindValue(":excludeId", excludeUserId);
+    if (!safeExec(query) || !query.next()) return QJsonObject();
+    return userJsonFromQuery(query);
+}
+
+/**
  * @brief 更新用户人脸特征
  * @param userId 用户ID
  * @param feature 人脸特征串（512维向量的逗号分隔文本）
  * @return true=写入成功
  */
-bool UserDAO::updateFace(int userId, const QString& feature, const QString&) {
+bool UserDAO::updateFace(int userId, const QString& feature) {
     QSqlDatabase db = getDb();
     QSqlQuery query(db);
     query.prepare("UPDATE sys_user SET face_feature = :f WHERE user_id = :id");
@@ -176,10 +155,8 @@ QJsonArray UserDAO::getAllFaceFeatures(bool activeOnly) {
     QSqlQuery query(db);
     // activeOnly=true：仅启用账户（登录匹配用，禁用账户由登录流程的状态检查单独拦截）；
     // false：全部未注销账户（人脸录入查重用，禁用账户的人脸同样参与通盘比对）
-    QString sql = "SELECT u.user_id, u.username, u.real_name, u.work_no, "
-                  + deptNameColumn() +
-                  ", u.face_feature "
-                  "FROM sys_user u LEFT JOIN sys_department d ON u.dept_id = d.dept_id "
+    QString sql = "SELECT u.user_id, u.username, u.real_name, u.face_feature "
+                  "FROM sys_user u "
                   "WHERE u.face_feature IS NOT NULL AND u.face_feature != ''";
     sql += activeOnly ? " AND u.status = :st" : " AND u.status != :st";
     query.prepare(sql);
@@ -191,8 +168,6 @@ QJsonArray UserDAO::getAllFaceFeatures(bool activeOnly) {
         item["userId"] = query.value("user_id").toInt();
         item["username"] = query.value("username").toString();
         item["realName"] = query.value("real_name").toString();
-        item["workNo"] = query.value("work_no").toString();
-        item["department"] = query.value("department_name").toString();
         item["faceFeature"] = query.value("face_feature").toString();
         arr.append(item);
     }
@@ -200,12 +175,11 @@ QJsonArray UserDAO::getAllFaceFeatures(bool activeOnly) {
 }
 
 /**
- * @brief 记录用户登录成功
+ * @brief 记录用户登录成功（刷新最近登录时间）
  * @param userId 用户ID
- * @param loginIp 登录来源地址
  * @return true=记录成功
  */
-bool UserDAO::recordLoginSuccess(int userId, const QString&) {
+bool UserDAO::recordLoginSuccess(int userId) {
     QSqlDatabase db = getDb();
     QSqlQuery query(db);
     query.prepare("UPDATE sys_user SET last_login_at = :now WHERE user_id = :id");
@@ -226,61 +200,35 @@ User UserDAO::findUserById(int userId) {
 }
 
 /**
- * @brief 按工号查询用户实体
- * @param workNo 工号
- * @return 用户实体；不存在时返回默认构造的空实体
- */
-User UserDAO::findUserByWorkNo(const QString& workNo) {
-    QSqlQuery q = query(USER_SELECT + "WHERE u.work_no = ?", {workNo});
-    if (q.next()) return fromQuery(q);
-    return User();
-}
-
-/**
  * @brief 分页查询用户实体列表
  * @param page 页码，从1开始
  * @param pageSize 每页条数
  * @param keyword 关键字，为空不过滤
- * @param dept 部门名称，为空不过滤
  * @param status 状态，为空不过滤
  * @param role 角色，为空不过滤
  * @return 管理员优先、其次按创建时间倒序的用户实体列表
  */
 QList<User> UserDAO::findAllUsers(int page, int pageSize, const QString& keyword,
-                                   const QString& dept, const QString& status, const QString& role) {
-    QString sql = "SELECT u.*, " + deptNameColumn() +
-                  "FROM sys_user u "
-                  "LEFT JOIN sys_department d ON u.dept_id = d.dept_id WHERE 1=1";
+                                   const QString& status, const QString& role) {
+    // 列表与统计口径一致：注销账户不出现在用户列表
+    QString sql = "SELECT u.* FROM sys_user u WHERE u.status != ?";
     QVariantList params;
+    params << SC::USER_DELETED;
     if (!keyword.isEmpty()) {
-        sql += " AND (u.real_name LIKE ? OR u.work_no LIKE ? OR u.username LIKE ?)";
+        sql += " AND (u.real_name LIKE ? OR u.username LIKE ?)";
         QString kw = "%" + keyword + "%";
-        params << kw << kw << kw;
-    }
-    if (!dept.isEmpty()) {
-        QStringList deptList = dept.split(",", Qt::SkipEmptyParts);
-        if (deptList.size() == 1) {
-            sql += " AND d.dept_name = ?";
-            params << deptList[0].trimmed();
-        } else {
-            QStringList placeholders;
-            for (const auto& name : deptList) {
-                placeholders << "?";
-                params << name.trimmed();
-            }
-            sql += " AND d.dept_name IN (" + placeholders.join(",") + ")";
-        }
+        params << kw << kw;
     }
     if (!status.isEmpty())  { sql += " AND u.status = ?";      params << status; }
     if (!role.isEmpty())    { sql += " AND u.role = ?";        params << role; }
 
-    // 排序：管理员优先，其次按创建时间倒序
+    // 排序：管理员优先，其次按创建时间倒序；角色字面量以常量注入，与角色口径单一来源
     QList<User> list;
-    QSqlQuery q = query(paginate(sql, page, pageSize, "CASE WHEN u.role='admin' THEN 0 ELSE 1 END, u.created_at DESC"), params);
+    const QString orderBy = QStringLiteral("CASE WHEN u.role='%1' THEN 0 ELSE 1 END, u.created_at DESC")
+                                .arg(SC::ROLE_ADMIN);
+    QSqlQuery q = query(paginate(sql, page, pageSize, orderBy), params);
     while (q.next()) {
-        // 部门名称由 fromQuery 统一读取 department_name 别名
-        User u = fromQuery(q);
-        list.append(u);
+        list.append(fromQuery(q));
     }
     return list;
 }
@@ -288,39 +236,22 @@ QList<User> UserDAO::findAllUsers(int page, int pageSize, const QString& keyword
 /**
  * @brief 统计符合条件的用户数量
  * @param keyword 关键字，为空不过滤
- * @param dept 部门名称，为空不过滤
  * @param status 状态，为空不过滤
  * @param role 角色，为空不过滤
  * @return 用户数量；始终排除状态为 deleted 的用户
  */
-int UserDAO::countUsers(const QString& keyword, const QString& dept,
+int UserDAO::countUsers(const QString& keyword,
                          const QString& status, const QString& role) {
     // countUsers需排除 status='deleted' 的用户，且不能使用BaseDAO::count()包装
     // BaseDAO::count() 会把SQL包成 SELECT COUNT(*) FROM (原SQL) AS _cnt
     // 如果原SQL本身是SELECT COUNT(*)，就会变成双重COUNT，结果永远是1！
     // 注意：直接执行COUNT查询，不使用BaseDAO::count()包装
-    QString sql = "SELECT COUNT(*) FROM sys_user u "
-                  "LEFT JOIN sys_department d ON u.dept_id = d.dept_id "
-                  "WHERE u.status != 'deleted'";
+    QString sql = "SELECT COUNT(*) FROM sys_user u WHERE u.status != 'deleted'";
     QVariantList params;
     if (!keyword.isEmpty()) {
-        sql += " AND (u.real_name LIKE ? OR u.work_no LIKE ? OR u.username LIKE ?)";
+        sql += " AND (u.real_name LIKE ? OR u.username LIKE ?)";
         QString kw = "%" + keyword + "%";
-        params << kw << kw << kw;
-    }
-    if (!dept.isEmpty()) {
-        QStringList deptList = dept.split(",", Qt::SkipEmptyParts);
-        if (deptList.size() == 1) {
-            sql += " AND d.dept_name = ?";
-            params << deptList[0].trimmed();
-        } else {
-            QStringList placeholders;
-            for (const auto& name : deptList) {
-                placeholders << "?";
-                params << name.trimmed();
-            }
-            sql += " AND d.dept_name IN (" + placeholders.join(",") + ")";
-        }
+        params << kw << kw;
     }
     if (!status.isEmpty()) { sql += " AND u.status = ?";      params << status; }
     if (!role.isEmpty())   { sql += " AND u.role = ?";        params << role; }
@@ -334,33 +265,24 @@ int UserDAO::countUsers(const QString& keyword, const QString& dept,
  * @return 新记录的用户ID；写入失败返回 -1
  */
 int UserDAO::insertUser(const User& user) {
-    // 用户表只保存部门ID：优先用 deptId，缺失时按部门名称反查 sys_department
-    const int deptId = resolveDeptId(user.deptId, user.department);
-    // dept_id<=0时插入NULL，避免外键约束失败（sys_department中不存在dept_id=0）
-    QVariant deptIdVal = (deptId > 0) ? QVariant(deptId) : QVariant();
     QString sql = "INSERT INTO sys_user (username, password_hash, password_salt, real_name, "
-                  "work_no, dept_id, role, must_change_pwd, face_feature, phone, email, status) "
-                  "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)";
+                  "role, must_change_pwd, face_feature, status) "
+                  "VALUES (?,?,?,?,?,?,?,?)";
     return insertAndGetId(sql, {user.username, user.passwordHash, user.passwordSalt,
-                          user.realName, user.workNo, deptIdVal,
-                          user.role, user.mustChangePwd, user.faceFeature, user.phone,
-                          user.email, user.status});
+                          user.realName, user.role, user.mustChangePwd, user.faceFeature,
+                          user.status});
 }
 
 /**
- * @brief 按实体更新用户信息
+ * @brief 按实体更新用户信息（姓名即登录账号，同步更新 username 列）
  * @param user 含用户ID与待更新字段的实体
  * @return true=更新成功
  */
 bool UserDAO::updateUser(const User& user) {
-    // 用户表只保存部门ID：优先用 deptId，缺失时按部门名称反查，
-    // 避免把无效值0写库触发外键约束fk_user_dept导致保存失败；解析不到写NULL
-    const int deptId = resolveDeptId(user.deptId, user.department);
-    QVariant deptIdVal = (deptId > 0) ? QVariant(deptId) : QVariant();
-    QString sql = "UPDATE sys_user SET real_name=?, work_no=?, dept_id=?, "
-                  "role=?, phone=?, email=?, status=? WHERE user_id=?";
-    return execute(sql, {user.realName, user.workNo, deptIdVal,
-                   user.role, user.phone, user.email, user.status, user.userId});
+    QString sql = "UPDATE sys_user SET real_name=?, username=?, "
+                  "role=?, status=? WHERE user_id=?";
+    return execute(sql, {user.realName, user.realName,
+                   user.role, user.status, user.userId});
 }
 
 /**
@@ -371,6 +293,18 @@ bool UserDAO::updateUser(const User& user) {
  */
 bool UserDAO::updateUserStatus(int userId, const QString& status) {
     return execute("UPDATE sys_user SET status = ? WHERE user_id = ?", {status, userId});
+}
+
+/**
+ * @brief 软删除用户：置状态为 deleted 并清空人脸特征，借用与操作历史保留
+ * @param userId 用户ID
+ * @return true=更新到一条未删除的用户记录；用户不存在或已删除返回 false
+ */
+bool UserDAO::deleteUserById(int userId) {
+    QSqlQuery q = query("UPDATE sys_user SET status = ?, face_feature = NULL "
+                        "WHERE user_id = ? AND status <> ?",
+                        {SC::USER_DELETED, userId, SC::USER_DELETED});
+    return q.numRowsAffected() > 0;
 }
 
 /**
@@ -406,30 +340,6 @@ bool UserDAO::updateUserPassword(int userId, const QString& hash, const QString&
  */
 bool UserDAO::setMustChangePwd(int userId, int mustChange) {
     return execute("UPDATE sys_user SET must_change_pwd = ? WHERE user_id = ?", {mustChange, userId});
-}
-
-/**
- * @brief 查询数据库中最大数字工号，生成下一个可用工号
- * @return 下一个工号字符串（纯数字 6 位补零，超出 6 位自然进位）
- */
-QString UserDAO::generateNextWorkNo()
-{
-    QSqlDatabase db = getDb();
-    QSqlQuery q(db);
-    // 工号为纯数字格式，数字项在 C++ 侧用正则过滤后取最大值
-    // 不依赖数据库特有函数，保证跨版本 MySQL 行为一致
-    q.prepare("SELECT work_no FROM sys_user WHERE status != 'deleted'");
-    if (!safeExec(q)) return QStringLiteral("000001");
-    int maxNum = 0;
-    QRegularExpression re("^\\d+$");
-    while (q.next()) {
-        const QString workNo = q.value(0).toString().trimmed();
-        if (re.match(workNo).hasMatch()) {
-            maxNum = qMax(maxNum, workNo.toInt());
-        }
-    }
-    // 6位补零输出，与新建账户6-12位工号规则衔接（超过6位自然进位）
-    return QString("%1").arg(maxNum + 1, 6, 10, QChar('0'));
 }
 
 } // namespace db

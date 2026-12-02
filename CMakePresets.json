@@ -2,21 +2,20 @@
   "version": 3,
   "configurePresets": [
     {
-      "name": "mingw",
-      "displayName": "MinGW Compiler",
-      "description": "使用MinGW编译器",
-      "generator": "MinGW Makefiles",
-      "binaryDir": "${sourceDir}/build-mingw",
+      "name": "msvc-x64-debug",
+      "displayName": "MSVC x64 Debug",
+      "generator": "Visual Studio 17 2022",
+      "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
-        "CMAKE_C_COMPILER": "gcc",
-        "CMAKE_CXX_COMPILER": "g++"
+        "CMAKE_PREFIX_PATH": "E:/Qt/6.5.3/msvc2019_64"
       }
     }
   ],
   "buildPresets": [
     {
-      "name": "mingw",
-      "configurePreset": "mingw"
+      "name": "msvc-x64-debug",
+      "configurePreset": "msvc-x64-debug",
+      "configuration": "Debug"
     }
   ]
 }

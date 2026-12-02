@@ -388,6 +388,8 @@ void MessageDialog::showSingle(DialogType type, QWidget* parent,
 {
     MessageDialog dlg(type, parent);
     dlg.setupUI(type, title, message);
+    // 弹窗常在按钮事件派发栈内被调用，先排空本轮派发再 exec，避免压在派发栈上
+    BaseDialog::drainEventDispatch();
     dlg.exec();
 }
 
@@ -435,6 +437,8 @@ bool MessageDialog::showQuestion(QWidget* parent, const QString& title, const QS
 {
     MessageDialog dlg(Question, parent);
     dlg.setupUI(Question, title, message);
+    // 弹窗常在按钮事件派发栈内被调用，先排空本轮派发再 exec，避免压在派发栈上
+    BaseDialog::drainEventDispatch();
     dlg.exec();
     return dlg.m_confirmed;
 }
@@ -554,6 +558,8 @@ int MessageDialog::showDirtyConfirm(QWidget* parent, const QString& title, const
     connect(discardBtn, &QPushButton::clicked, &dlg, [&]() { result = 0; dlg.reject(); });
     connect(saveBtn, &QPushButton::clicked, &dlg, [&]() { result = 1; dlg.accept(); });
 
+    // 弹窗常在按钮事件派发栈内被调用，先排空本轮派发再 exec，避免压在派发栈上
+    BaseDialog::drainEventDispatch();
     dlg.exec();
     return result;
 }

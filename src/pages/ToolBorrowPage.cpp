@@ -1,6 +1,6 @@
 /**
  * @file ToolBorrowPage.cpp
- * @brief 工具借用页面 — 任务类型多选、工具推荐、借用确认、位置分配
+ * @brief 工具借用页面 — 工具选择、借用确认、位置分配
  * @author 袁燕
  */
 #include "ToolBorrowPage.h"
@@ -26,7 +26,7 @@
 #include <QScrollArea>
 #include <QDebug>
 #include <QCheckBox>
-#include <QSet>  // 任务类型默认勾选
+#include <QSet>
 #include <QTimer>  // 勾选跳页延迟重建，避免信号回调中销毁widget
 #include <QFrame>
 
@@ -60,10 +60,8 @@ void ToolBorrowPage::setupUI() {
     // 桥接.ui控件（业务逻辑沿用m_成员，零改动）
     m_tabWidget = ui->tabWidget;
     m_userInfoLabel = ui->userInfoLabel;
-    m_workNoLabel = ui->workNoLabel;
-    m_deptLabel = ui->deptLabel;
+    m_groupLabel = ui->groupLabel;
     m_dateLabel = ui->dateLabel;
-    m_taskTypeBtn = ui->taskTypeBtn;
     m_flowNoDisplay = ui->flowNoDisplay;
     m_returnTimeLabel = ui->returnTimeLabel;
     m_recommendHint = ui->recommendHint;
@@ -85,7 +83,6 @@ void ToolBorrowPage::setupUI() {
     m_returnTimeLabel->setText(returnTime.toString(SC::DATE_TIME_FORMAT));
 
     // 信号槽连接
-    connect(m_taskTypeBtn, &QPushButton::clicked, this, &ToolBorrowPage::onTaskTypeBtnClicked);
     connect(m_allToolTable, &QTableWidget::cellClicked, this, &ToolBorrowPage::onToolSelected);
     connect(m_toolPaginationBar, &PaginationBar::prevClicked, this, &ToolBorrowPage::onToolPrevPage);
     connect(m_toolPaginationBar, &PaginationBar::nextClicked, this, &ToolBorrowPage::onToolNextPage);
@@ -114,87 +111,6 @@ void ToolBorrowPage::setupUI() {
     m_recordTable->horizontalHeader()->setStretchLastSection(false);
     m_recordTable->horizontalHeader()->setMinimumSectionSize(60);
 
-    // ────── 任务类型下拉面板（popup，动态构建）──────
-    // QFrame→QDialog+Popup，解决checkbox选不中致命Bug
-    // 参考 UserManagementPage 部门多选弹出面板的成功实现
-    m_taskTypePopup = new QDialog(this);
-    m_taskTypePopup->setWindowFlags(Qt::FramelessWindowHint | Qt::Popup);
-    m_taskTypePopup->setModal(false);
-    m_taskTypePopup->setFixedWidth(360);
-    m_taskTypePopup->setStyleSheet(
-        "QDialog{ background:white; border:2px solid #e0e0e0; border-radius:12px; }"
-        "QLineEdit{ height:48px; padding:0 16px; border:none; border-bottom:1px solid #f0f0f0;"
-        "  " + StyleHelper::fontSize(StyleHelper::Token::FontInput) + "; color:#333; background:transparent; }"
-        "QCheckBox{ " + StyleHelper::fontSize(StyleHelper::Token::FontInput) + "; padding:14px 18px; color:#333; font-weight:500; spacing:12px; "
-        "  border-bottom:1px solid #f7f7f7; }"
-        "QCheckBox:hover{ background:#f8fbff; }"
-        "QCheckBox::indicator{ width:22px; height:22px; border-radius:4px; "
-        "  border:2px solid #d0d0d0; background:white; }"
-        "QCheckBox::indicator:hover{ border-color:#4da3ff; }"
-        "QCheckBox::indicator:checked{ background:#4da3ff; border-color:#4da3ff; }"
-        "QPushButton{ min-height:48px; " + StyleHelper::fontSize(StyleHelper::Token::FontInput) + "; border-radius:10px; }"
-    );
-    m_taskTypePopup->hide();
-
-    auto* popupLayout = new QVBoxLayout(m_taskTypePopup);
-    popupLayout->setContentsMargins(0, 0, 0, 0);
-    popupLayout->setSpacing(0);
-
-    m_taskTypeSearch = new QLineEdit();
-    m_taskTypeSearch->setPlaceholderText(QStringLiteral("搜索任务类型..."));
-    m_taskTypeSearch->setStyleSheet("QLineEdit{ height:48px; padding:0 12px; border:none; border-bottom:1px solid #eee; " + StyleHelper::fontSize(StyleHelper::Token::FontInput) + "; }");
-    connect(m_taskTypeSearch, &QLineEdit::textChanged, this, &ToolBorrowPage::onFilterTaskTypes);
-    popupLayout->addWidget(m_taskTypeSearch);
-
-    auto* taskScrollArea = new QScrollArea();
-    taskScrollArea->setWidgetResizable(true);
-    taskScrollArea->setStyleSheet("border:none; background:white;");
-    taskScrollArea->setMaximumHeight(320);
-    auto* taskListWidget = new QWidget();
-    taskListWidget->setStyleSheet("background:white;");
-    m_taskTypeListLayout = new QVBoxLayout(taskListWidget);
-    m_taskTypeListLayout->setContentsMargins(0, 6, 0, 6);
-    m_taskTypeListLayout->setSpacing(0);
-    taskScrollArea->setWidget(taskListWidget);
-    popupLayout->addWidget(taskScrollArea, 1);
-
-    // 底部按钮：取消（清空全部勾选）+ 确定
-    auto* btnRow = new QHBoxLayout();
-    btnRow->setContentsMargins(12, 8, 12, 12);
-    btnRow->setSpacing(10);
-
-    auto* cancelBtn = new QPushButton(QStringLiteral("取消"));
-    cancelBtn->setStyleSheet(
-        "QPushButton{ background:#fff; color:#666; border:1px solid #d9d9d9; min-height:44px; "
-        "" + StyleHelper::fontSize(StyleHelper::Token::FontInput) + "; font-weight:600; border-radius:10px; }"
-        "QPushButton:hover{ background:#f5f5f5; border-color:#aaa; }"
-    );
-    cancelBtn->setCursor(Qt::PointingHandCursor);
-    // 取消=清空全部勾选+关闭面板
-    connect(cancelBtn, &QPushButton::clicked, this, [this]() {
-        for (auto& pair : m_taskTypeCheckBoxes) {
-            pair.second->setChecked(false);
-        }
-        m_taskTypePopup->hide();
-    });
-    btnRow->addWidget(cancelBtn);
-
-    // 确定按钮颜色统一为蓝色实底#4da3ff，与底部"确认借用"按钮一致
-    auto* confirmBtn = new QPushButton(QStringLiteral("确定"));
-    confirmBtn->setStyleSheet(
-        "QPushButton{ background:#4da3ff;color:white;border:none;min-height:44px; "
-        "" + StyleHelper::fontSize(StyleHelper::Token::FontInput) + ";font-weight:600;border-radius:10px; }"
-        "QPushButton:hover{ background:#3d8ae0; }"
-        "QPushButton:pressed{ background:#2e7ad6; }"
-    );
-    confirmBtn->setCursor(Qt::PointingHandCursor);
-    connect(confirmBtn, &QPushButton::clicked, this, &ToolBorrowPage::onConfirmTaskTypes);
-    btnRow->addWidget(confirmBtn);
-
-    auto* btnContainer = new QWidget();
-    btnContainer->setStyleSheet("background:white;");
-    btnContainer->setLayout(btnRow);
-    popupLayout->addWidget(btnContainer);
 }
 
 /**
@@ -207,171 +123,28 @@ void ToolBorrowPage::refresh() {
     m_selectedTools.clear();
     m_selectedToolIds.clear();  // QSet同步清空
     m_recommendedToolIds.clear();
-    m_selectedTypeIds.clear();
     m_flowNo.clear();
     m_toolCurrentPage = 1;
     // 更新顶部信息栏
     m_userInfoLabel->setText(m_user["realName"].toString());
-    m_workNoLabel->setText(m_user["workNo"].toString());
-    // 注意：所属机组应显示本机机组名，而非用户部门
+    // 所属机组显示本机机组名
     int groupId = AppConfig::instance().localMachineGroupId();
     if (groupId > 0) {
         db::ToolDAO dao;
         QJsonObject mg = dao.getMachineGroupById(groupId);
-        m_deptLabel->setText(mg["groupName"].toString("--"));
+        m_groupLabel->setText(mg["groupName"].toString("--"));
     } else {
-        m_deptLabel->setText(QStringLiteral("未配置"));
+        m_groupLabel->setText(QStringLiteral("未配置"));
     }
     m_dateLabel->setText(QDate::currentDate().toString(SC::DATE_FORMAT));
 
-    // 流水号在用户选择任务类型后才生成，默认显示--
+    // 流水号在借用确认时生成，默认显示--
     m_flowNoDisplay->setText("--");
+    m_recommendHint->setText(QStringLiteral("💡 从下方工具列表选择要借用的工具"));
+    m_borrowBtn->setText(QStringLiteral("确认借用(共0件)"));
 
-    // 性能优化：任务类型列表仅首次加载或列表为空时重建（避免每次切换页面重复DB查询）
-    if (m_taskTypeCheckBoxes.isEmpty()) {
-        loadTaskTypes();
-    } else {
-        // 已加载过任务类型，仅重置选中状态
-        m_selectedTypeIds.clear();
-        m_selectedTypeNames.clear();
-        for (auto& pair : m_taskTypeCheckBoxes) {
-            pair.second->setChecked(false);
-        }
-        m_taskTypeBtn->setText(QStringLiteral("▼ 请选择任务类型"));
-        m_taskTypeBtn->setProperty("selected", false);
-        m_taskTypeBtn->style()->unpolish(m_taskTypeBtn);
-        m_taskTypeBtn->style()->polish(m_taskTypeBtn);
-        m_recommendHint->setText(QStringLiteral("💡 请先选择任务类型以查看推荐工具"));
-        m_borrowBtn->setText(QStringLiteral("确认借用(共0件)"));
-        m_selectedTools.clear();
-        m_selectedToolIds.clear();  // QSet同步
-        m_recommendedToolIds.clear();
-        m_toolCurrentPage = 1;
-        refreshAllToolTable();
-    }
     loadAllTools();
     loadBorrowRecords();
-}
-
-/**
- * @brief 加载任务类型
- */
-void ToolBorrowPage::loadTaskTypes() {
-    BorrowService svc;
-    QJsonArray types = svc.getTaskTypes();
-
-    // 清除旧复选框
-    QLayoutItem* item;
-    while ((item = m_taskTypeListLayout->takeAt(0)) != nullptr) {
-        if (item->widget()) { delete item->widget(); }
-        delete item;
-    }
-    m_taskTypeCheckBoxes.clear();
-    m_selectedTypeIds.clear();
-
-    // 默认不勾选任何任务类型，由用户主动选择
-    QSet<int> defaultCheckedIds;
-
-    for (int i = 0; i < types.size(); ++i) {
-        QJsonObject t = types[i].toObject();
-        QString typeName = t["typeName"].toString();
-        int typeId = t["typeId"].toInt();
-        QString typeCode = t["typeCode"].toString();
-
-        auto* checkBox = new QCheckBox(typeName);
-        checkBox->setProperty("typeId", typeId);
-        checkBox->setProperty("typeCode", typeCode);  // 存储typeCode用于流水号
-        checkBox->setStyleSheet("" + StyleHelper::fontSize(StyleHelper::Token::FontInput) + "; padding:8px;");
-        // 默认不勾选
-        if (defaultCheckedIds.contains(typeId)) {
-            checkBox->setChecked(true);
-            m_selectedTypeIds.append(typeId);
-        }
-        connect(checkBox, &QCheckBox::toggled, this, [this, typeId](bool checked) {
-            if (checked) {
-                if (!m_selectedTypeIds.contains(typeId))
-                    m_selectedTypeIds.append(typeId);
-            } else {
-                m_selectedTypeIds.removeAll(typeId);
-            }
-        });
-
-        m_taskTypeCheckBoxes.append(qMakePair(typeName, checkBox));
-        m_taskTypeListLayout->addWidget(checkBox);
-    }
-
-    m_taskTypeListLayout->addStretch();
-
-    // 默认不勾选，按钮显示提示文本，重置所有状态
-    m_taskTypeBtn->setText(QStringLiteral("▼ 请选择任务类型"));
-    m_taskTypeBtn->setProperty("selected", false);
-    m_taskTypeBtn->style()->unpolish(m_taskTypeBtn);
-    m_taskTypeBtn->style()->polish(m_taskTypeBtn);
-    m_flowNoDisplay->setText("--");
-    m_recommendHint->setText(QStringLiteral("💡 请先选择任务类型以查看推荐工具"));
-    m_borrowBtn->setText(QStringLiteral("确认借用(共0件)"));
-    // 重置选中工具和推荐列表
-    m_selectedTools.clear();
-    m_selectedToolIds.clear();  // QSet同步
-    m_recommendedToolIds.clear();
-    m_toolCurrentPage = 1;
-    refreshAllToolTable();
-}
-
-/**
- * @brief 按所选任务类型加载本机组推荐工具
- */
-void ToolBorrowPage::loadRecommendedTools() {
-    m_recommendedToolIds.clear();
-
-    if (m_selectedTypeIds.isEmpty()) {
-        m_recommendHint->setText(QStringLiteral("💡 请先选择任务类型以查看推荐工具"));
-        refreshAllToolTable();
-        return;
-    }
-
-    BorrowService svc;
-    int groupId = AppConfig::instance().localMachineGroupId();
-    QJsonArray tools = svc.getRecommendedTools(m_selectedTypeIds, groupId);
-
-    // 合并推荐工具到统一表格：推荐工具默认勾选
-    // 按工具种类选中，用toolId，stock=availableQty
-    m_selectedTools.clear();
-    m_selectedToolIds.clear();
-    for (int i = 0; i < tools.size(); ++i) {
-        QJsonObject t = tools[i].toObject();
-        int toolId = t["toolId"].toInt();
-        int availableQty = t["availableQty"].toInt();
-        m_recommendedToolIds.insert(toolId);
-        m_selectedToolIds.insert(toolId);
-
-        SelectedToolInfo info;
-        info.toolId = toolId;
-        info.toolName = t["toolName"].toString();
-        info.toolCode = t["toolCode"].toString();
-        info.position = t["position"].toString();
-        info.stock = availableQty;  // 可用位置数
-        // 推荐借用数量不超过可用库存
-        info.quantity = t.contains("recommendedQty") ? t["recommendedQty"].toInt() : 1;
-        if (info.quantity < 1) info.quantity = 1;
-        if (info.quantity > availableQty) info.quantity = availableQty;
-        m_selectedTools.append(info);
-    }
-
-    // 构建推荐提示文本
-    QStringList typeNames;
-    for (const auto& pair : m_taskTypeCheckBoxes) {
-        if (pair.second->isChecked()) typeNames.append(pair.first);
-    }
-    QString typeNameStr = typeNames.isEmpty() ? QStringLiteral("任务") : typeNames.join(QStringLiteral("、"));
-    m_recommendHint->setText(QStringLiteral("💡 已为【%1】智能推荐 %2 件工具").arg(typeNameStr).arg(tools.size()));
-
-    // 总件数 = quantity之和
-    int totalQty = 0;
-    for (const auto& s : m_selectedTools) totalQty += s.quantity;
-    m_borrowBtn->setText(QStringLiteral("确认借用(共%1件)").arg(totalQty));
-    m_toolCurrentPage = 1;
-    refreshAllToolTable();
 }
 
 /**
@@ -792,80 +565,6 @@ void ToolBorrowPage::loadBorrowRecords() {
 void ToolBorrowPage::onToolSelected(int row, int col) {
     // 由checkbox处理选择
 }
-
-/**
- * @brief 处理任务类型按钮点击事件
- */
-void ToolBorrowPage::onTaskTypeBtnClicked() {
-    if (m_taskTypePopup->isVisible()) {
-        m_taskTypePopup->hide();
-    } else {
-        // 定位到按钮下方
-        QPoint pos = m_taskTypeBtn->mapToGlobal(QPoint(0, m_taskTypeBtn->height() + 4));
-        m_taskTypePopup->move(pos);
-        m_taskTypePopup->show();
-    }
-}
-
-/**
- * @brief 过滤任务类型
- */
-void ToolBorrowPage::onFilterTaskTypes() {
-    QString keyword = m_taskTypeSearch->text().trimmed().toLower();
-    // 显示/隐藏任务类型复选框
-    for (auto& pair : m_taskTypeCheckBoxes) {
-        bool visible = keyword.isEmpty() || pair.first.toLower().contains(keyword);
-        pair.second->setVisible(visible);
-    }
-}
-
-/**
- * @brief 确认任务类型选择
- */
-void ToolBorrowPage::onConfirmTaskTypes() {
-    m_selectedTypeIds.clear();
-    m_selectedTypeNames.clear();
-    QStringList selectedCodes;
-
-    for (auto& pair : m_taskTypeCheckBoxes) {
-        if (pair.second->isChecked()) {
-            m_selectedTypeIds.append(pair.second->property("typeId").toInt());
-            m_selectedTypeNames.append(pair.first);
-            // 获取typeCode用于流水号生成
-            QString code = pair.second->property("typeCode").toString();
-            if (!code.isEmpty()) selectedCodes.append(code);
-        }
-    }
-
-    if (m_selectedTypeNames.isEmpty()) {
-        m_taskTypeBtn->setText(QStringLiteral("▼ 请选择或搜索"));
-        m_taskTypeBtn->setProperty("selected", false);
-        m_flowNoDisplay->setText("--");
-    } else if (m_selectedTypeNames.size() <= 2) {
-        m_taskTypeBtn->setText(QStringLiteral("已选%1项: %2").arg(m_selectedTypeNames.size()).arg(m_selectedTypeNames.join(", ")));
-        m_taskTypeBtn->setProperty("selected", true);
-        // 基于任务类型生成流水号
-        QString typeCode = selectedCodes.first().mid(0, 2).toUpper();
-        BorrowService svc;
-        m_flowNo = svc.generateFlowNo(typeCode.isEmpty() ? QStringLiteral("借用") : typeCode);
-        m_flowNoDisplay->setText(m_flowNo);
-    } else {
-        m_taskTypeBtn->setText(QStringLiteral("已选%1项").arg(m_selectedTypeNames.size()));
-        m_taskTypeBtn->setProperty("selected", true);
-        QString typeCode = selectedCodes.first().mid(0, 2).toUpper();
-        BorrowService svc;
-        m_flowNo = svc.generateFlowNo(typeCode.isEmpty() ? QStringLiteral("借用") : typeCode);
-        m_flowNoDisplay->setText(m_flowNo);
-    }
-    // 强制刷新样式以应用selected属性
-    m_taskTypeBtn->style()->unpolish(m_taskTypeBtn);
-    m_taskTypeBtn->style()->polish(m_taskTypeBtn);
-
-    m_taskTypePopup->hide();
-    m_borrowBtn->setText(QStringLiteral("确认借用(共0件)"));
-    loadRecommendedTools();
-}
-
 
 /**
  * @brief 全部工具表分页

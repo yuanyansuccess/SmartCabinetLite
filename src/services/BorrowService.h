@@ -27,26 +27,15 @@ public:
      * @param reason 借用原因
      * @param expectedReturnTime 预计归还时间
      * @param flowNo 流水号
+     * @param machineGroupId 本机组ID（机组隔离校验）
+     * @param purpose 用途：borrow借用/quality质检/damage报损，默认 borrow（管理员借用页不提供打标入口）
      * @return 借用结果
      */
     Result borrowTool(int userId, int toolId, int mappingId, int quantity, const QString& reason,
                       const QString& expectedReturnTime, const QString& flowNo,
-                      int machineGroupId = 0);
+                      int machineGroupId = 0, const QString& purpose = QStringLiteral("borrow"));
 
     QJsonObject getAllRecords(int page = 1, int pageSize = 20);  // 所有借用记录
-
-    /**
-     * @brief 获取任务类型列表
-     * @return 任务类型列表
-     */
-    QJsonArray getTaskTypes();
-
-    /**
-     * @brief 根据任务类型获取推荐工具
-     * @param typeIds 任务类型ID列表
-     * @return 推荐工具列表
-     */
-    QJsonArray getRecommendedTools(const QList<int>& typeIds, int machineGroupId = 0);
 
     /**
      * @brief 生成流水号

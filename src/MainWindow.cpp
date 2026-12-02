@@ -1,6 +1,6 @@
 /**
  * @file MainWindow.cpp
- * @brief 主窗口实现 - TopBar(68px) + 左侧240px深蓝侧边栏 + 页面栈
+ * @brief 主窗口实现 - TopBar(68px) + 左侧264px深蓝侧边栏 + 页面栈
  * @author 袁燕
  */
 #include "MainWindow.h"
@@ -18,7 +18,6 @@
 #include "pages/SystemSettingsPage.h"
 #include "pages/CabinetSessionDialog.h"  // 普通用户智能柜会话（开柜提示+关柜清单）
 #include "pages/ForceChangePasswordDialog.h"  // 首次登录强制修改初始密码
-#include "pages/RoleSelectDialog.h"  // 管理用户登录身份选择
 #include "comm/EdgeService.h"  // 与边缘计算机通信接口（识别结果适配后转给出入库页）
 #include "services/AlertService.h"  // 摄像头状态变化落告警（通信事件→告警域）
 #include "utils/StyleHelper.h"
@@ -29,6 +28,11 @@
 #include "common/DatabaseManager.h"  // 备份检查
 #include "common/DiskSpaceGuard.h"  // 备份前磁盘容量保护
 #include "db/RecordDAO.h"  // 普通用户查询借用明细与操作日志（读直调DAO）
+#include "db/ToolDAO.h"    // 一键清理盘点：全货位基线（读直调DAO）
+#include "common/PositionFormatter.h"  // 一键清理：货位格式化与识别清单比对
+#include "common/StatusValues.h"       // 用途取值（borrow/quality/damage）
+#include "components/MessageDialog.h"  // 一键清理前置闸门失败提示
+#include <memory>                      // 一键清理异步状态（共享指针防信号晚到悬垂）
 #include <QScrollArea>
 #include <QFont>
 #include <QFrame>
@@ -70,26 +74,35 @@ static const QVector<PageDef>& pageRegistry() {
     return reg;
 }
 
-// ── 管理侧功能菜单（唯一真相源：导航主页卡片与侧边栏共用） ──
-// key 必须与 pageRegistry 页面名一致，点击卡片即按页面名跳转。
-struct MenuEntry { QString key; QString icon; QString label; };
-static const QVector<MenuEntry>& adminMenuEntries() {
-    static const QVector<MenuEntry> entries = {
-        {"users",    QStringLiteral("👥"),  QStringLiteral("人员管理")},
-        {"tools",    QStringLiteral("🔧"),  QStringLiteral("工具管理")},
-        {"checkin",  QStringLiteral("📦"),  QStringLiteral("工具出入库")},
-        {"ledger",   QStringLiteral("📂"),  QStringLiteral("导入导出")},
-        {"alerts_sys", QStringLiteral("🚨"), QStringLiteral("系统告警")},
-        {"alerts_op",  QStringLiteral("📝"), QStringLiteral("操作告警")},
-        {"settings", QStringLiteral("⚙️"),  QStringLiteral("系统设置")},
-    };
-    return entries;
-}
-
-// 普通用户导航卡片动作标识（非页面名，onMenuCardClicked 内分流处理）
+// 普通用户与管理员共用的导航卡片动作标识（非页面名，onMenuCardClicked 内分流处理）
 const QString kActionBorrowReturn = QStringLiteral("borrow_return");  // 借用/归还会话
 const QString kActionQuery        = QStringLiteral("query");          // 借用明细查询
 const QString kActionOpLog        = QStringLiteral("oplog");          // 操作日志查看
+const QString kActionCleanup      = QStringLiteral("cleanup");        // 工具一键清理（开灯+识别盘点，只读）
+const QString kActionDamageQuery  = QStringLiteral("damage_query");   // 工具报损查询
+
+// ── 功能菜单表（唯一真相源：导航主页卡片与侧边栏共用，按角色权限矩阵排列） ──
+// key 为页面注册名时点击卡片跳转页面；为动作标识时点击卡片弹会话/对话框。
+// adminOnly=true 的功能仅管理员可见（人员管理/导入导出/系统设置），
+// 其余功能两种角色都开放；行序即导航主页卡片排列顺序。
+struct MenuEntry { QString key; QString icon; QString label; bool adminOnly; };
+static const QVector<MenuEntry>& menuEntries() {
+    static const QVector<MenuEntry> entries = {
+        {kActionBorrowReturn, QStringLiteral("🔄"), QStringLiteral("借用 / 归还"), false},
+        {"checkin",           QStringLiteral("📦"), QStringLiteral("工具出入库"),   false},
+        {kActionQuery,        QStringLiteral("🔍"), QStringLiteral("借用明细查询"), false},
+        {kActionOpLog,        QStringLiteral("📋"), QStringLiteral("操作日志查看"), false},
+        {"users",             QStringLiteral("👥"), QStringLiteral("人员管理"),     true},
+        {"ledger",            QStringLiteral("📂"), QStringLiteral("导入导出"),     true},
+        {"alerts_sys",        QStringLiteral("🚨"), QStringLiteral("系统告警"),     false},
+        {"alerts_op",         QStringLiteral("📝"), QStringLiteral("操作告警"),     false},
+        {"settings",          QStringLiteral("⚙️"), QStringLiteral("系统设置"),     true},
+        {"tools",             QStringLiteral("🔧"), QStringLiteral("工具管理"),     false},
+        {kActionCleanup,      QStringLiteral("🧹"), QStringLiteral("工具一键清理"), false},
+        {kActionDamageQuery,  QStringLiteral("🧰"), QStringLiteral("工具报损"),     false},
+    };
+    return entries;
+}
 
 /**
  * @brief 把通信层识别清单转成页面中立的货位实况列表
@@ -184,7 +197,7 @@ void MainWindow::setupUI() {
     m_stack->addWidget(m_settingsPage);     // 系统设置(索引8)
     m_stack->addWidget(m_menuHomePage);     // 功能导航主页(索引9)
 
-    // 流程过渡遮罩页：登录后强制改密/身份选择等弹窗期间主界面停在本页，
+    // 流程过渡遮罩页：登录强制改密弹窗期间主界面停在本页，
     // 避免弹窗间隙露出背后的登录页（闪现按键页面问题）
     m_userFlowCover = new QWidget();
     m_userFlowCover->setStyleSheet("background:" + StyleHelper::bgColor() + ";");
@@ -261,9 +274,15 @@ QWidget* MainWindow::createSidebar() {
     m_sidebarNav->setSpacing(6);  // 6，菜单项间距加大防误触
 
     struct NavItem { QString id; QString label; };
-    // 菜单项与功能导航主页共用 adminMenuEntries 数据源，避免两处维护漂移
+    // 菜单项与功能导航主页共用 menuEntries 数据源，避免两处维护漂移；
+    // 侧边栏只承载页面跳转，过滤掉动作标识类的卡片（借用/归还等弹窗入口）
     QList<NavItem> items;
-    for (const auto& entry : adminMenuEntries()) {
+    for (const auto& entry : menuEntries()) {
+        bool isPage = false;
+        for (const auto& pd : pageRegistry()) {
+            if (pd.name == entry.key) { isPage = true; break; }
+        }
+        if (!isPage) continue;
         items.append({entry.key, entry.icon + " " + entry.label});
     }
 
@@ -297,12 +316,12 @@ QWidget* MainWindow::createSidebar() {
  * @param name 目标页面注册名（如 "tools"/"settings"），未知名称回退到工具管理页
  */
 void MainWindow::showPage(const QString& name) {
-  // 普通用户仅允许访问 工具管理与功能导航主页（卡片按角色注入，无越权入口），
-    // 防止其他入口（如告警跳转）绕过页面权限限制
-    bool canUseAdminPages = (m_user["role"].toString() == SC::ROLE_ADMIN
-                          || m_user["role"].toString() == SC::ROLE_MANAGER)
-                          && !m_userModeAsNormalUser;
-    bool allowedForNormal = (name == "tools" || name == "home");
+    // 普通用户页面白名单：工具管理/工具出入库/系统告警/操作告警/功能导航主页
+    // （与角色权限矩阵一致，卡片按角色注入；其余管理页拦截越权入口）
+    bool canUseAdminPages = (m_user["role"].toString() == SC::ROLE_ADMIN);
+    bool allowedForNormal = (name == "tools" || name == "home"
+                             || name == "checkin"
+                             || name == "alerts_sys" || name == "alerts_op");
     if (!m_user.isEmpty() && !canUseAdminPages && !allowedForNormal) {
         qInfo() << "[MainWindow] 普通用户无权访问页面:" << name << "，重定向到 tools";
         showPage("tools");
@@ -388,17 +407,13 @@ void MainWindow::showPage(const QString& name) {
     });
     fadeOut->start(QAbstractAnimation::DeleteWhenStopped);
 
-    // 菜单切换性能优化：refresh异步执行
-    // 原问题：refresh同步执行DB查询阻塞UI线程，导致150ms淡出动画卡顿
-    // 优化：用QTimer::singleShot(0)将refresh延迟到下一轮事件循环
-    // 让setCurrentIndex+遮罩动画先渲染，再执行DB查询
-    // 效果：用户立即看到页面切换动画，DB查询在后台进行不卡顿
+    // 页面数据刷新走事件队列：先让切换动画渲染出来，再执行数据库查询，避免动画被查询阻塞
     QMetaObject::invokeMethod(this, [this, name, refreshPage]() { refreshPage(name); }, Qt::QueuedConnection);
 }
 
 /**
          * @brief 高亮侧边栏中当前所在的页面
-         * @param pageKey 页面标识
+         * @param name 页面注册名，与侧边栏按钮 objectName 匹配
          */
 void MainWindow::updateSidebarActive(const QString& name) {
     for (auto* btn : m_navButtons) {
@@ -412,8 +427,7 @@ void MainWindow::updateSidebarActive(const QString& name) {
 }
 
 /**
-         * @brief 按登录角色刷新侧边栏可见项
-         * @param role 角色标识
+         * @brief 按登录角色刷新侧边栏可见项（角色取自当前登录用户）
          */
 void MainWindow::updateSidebarVisibility() {
     // 8寸屏布局：菜单入口由功能导航主页承载，侧边栏不参与显示
@@ -421,17 +435,17 @@ void MainWindow::updateSidebarVisibility() {
     for (auto* btn : m_navButtons) {
         QString id = btn->objectName();
         const QString role = m_user["role"].toString();
-        // 管理员与管理用户可进入管理页面；以普通用户身份登录时按普通用户菜单显示
-        bool canUseAdminPages = (role == SC::ROLE_ADMIN || role == SC::ROLE_MANAGER)
-                                && !m_userModeAsNormalUser;
+        // 仅管理员可进入管理页面；普通用户按普通用户菜单显示
+        bool canUseAdminPages = (role == SC::ROLE_ADMIN);
         bool show;
         if (canUseAdminPages) {
             show = (id == "tools" || id == "alerts_sys" || id == "alerts_op")
                 || (id == "users" || id == "checkin" || id == "ledger"
                      || id == "settings");
         } else {
-  // 普通用户仅开放 工具管理
-            show = (id == "tools");
+            // 普通用户页面白名单与 showPage 保持一致（侧边栏当前整体隐藏，仅保持语义一致）
+            show = (id == "tools" || id == "checkin"
+                     || id == "alerts_sys" || id == "alerts_op");
         }
         btn->setVisible(show);
     }
@@ -515,13 +529,12 @@ void MainWindow::setEdgeService(EdgeService* svc) {
 
 /**
  * @brief 设置当前登录用户，并刷新顶栏信息与侧边栏可见项
- * @param user 用户结果对象（含 realName/department/role 等字段）
+ * @param user 用户结果对象（含 realName/role 等字段）
  */
 void MainWindow::setCurrentUser(const QJsonObject& user) {
     m_user = user;
     // 用户信息仅在TopBar显示，侧边栏不重复展示
     m_topBar->setUserName(user["realName"].toString());
-    m_topBar->setDepartment(user["department"].toString());
 
     updateSidebarVisibility();
 }
@@ -531,7 +544,7 @@ void MainWindow::setCurrentUser(const QJsonObject& user) {
          * @param user 登录用户信息
          */
 void MainWindow::onLoginSuccess(const QJsonObject& user) {
-    // 防重入：身份选择/强制改密弹窗打开期间loginSuccess再次到达（如刷脸自动登录重复触发），
+    // 防重入：强制改密弹窗打开期间loginSuccess再次到达（如刷脸自动登录重复触发），
     // 直接忽略，杜绝同一登录流程叠出两个弹窗、或弹窗与登录页叠加
     if (m_loginFlowBusy) {
         qInfo() << "[MainWindow] 忽略重复loginSuccess：登录过渡流程进行中";
@@ -543,7 +556,7 @@ void MainWindow::onLoginSuccess(const QJsonObject& user) {
     m_loginPage->stopFaceRecognitionPublic();
 
     // 硬性前置条件（第一个UI动作）：先离开登录页切到中性遮罩页，之后才允许出现任何弹窗。
-    // 结构性保证"登录页"与"身份选择/强制改密弹窗"互斥：弹窗只可能出现在遮罩页之上，
+    // 结构性保证"登录页"与"强制改密弹窗"互斥：弹窗只可能出现在遮罩页之上，
     // 不存在登录页与弹窗叠加的路径。
     if (m_userFlowCover) m_stack->setCurrentWidget(m_userFlowCover);
     m_sidebar->setVisible(false);
@@ -572,48 +585,18 @@ void MainWindow::onLoginSuccess(const QJsonObject& user) {
     }
 
     const QString role = user["role"].toString();
+    const bool isAdmin = (role == SC::ROLE_ADMIN);
     // 登录分流埋点：排查登录类问题先看这行日志即可定位实际走的分支
     // （措辞避开日志敏感词过滤列表，保证落盘可见）
-    qInfo() << "[MainWindow] 登录分流: 工号=" << user["workNo"].toString()
-            << "角色=" << role;
-
-    // 普通用户：直接进功能导航主页（卡片为借用归还/查询/操作日志）
-    if (role == SC::ROLE_USER) {
-        m_loginFlowBusy = false;
-        enterMenuHomePage();
-        return;
-    }
-
-    // 管理用户（管理员+普通用户双重身份）：先选本次登录身份。
-    // 能走到这里的唯一前提：登录已完成且主界面已离开登录页（本函数第一个UI动作保证），
-    // 弹窗前再强制停回遮罩页一次，双保险确保身份选择框永远不会叠在登录页上
-    if (role == SC::ROLE_MANAGER) {
-        if (m_userFlowCover) m_stack->setCurrentWidget(m_userFlowCover);
-        RoleSelectDialog roleDlg(user["realName"].toString(), this);
-        roleDlg.exec();
-        // 身份选择埋点：取消=弹窗被关闭（含"退出登录"按钮），将自动注销回登录页
-        qInfo() << "[MainWindow] 身份选择结果:"
-                << (roleDlg.choice() == RoleSelectDialog::Choice::Admin ? QStringLiteral("管理员")
-                    : roleDlg.choice() == RoleSelectDialog::Choice::User  ? QStringLiteral("普通用户")
-                                                                          : QStringLiteral("取消"));
-        if (roleDlg.choice() == RoleSelectDialog::Choice::User) {
-            // 以普通用户身份进入：导航主页按普通用户卡片注入
-            m_userModeAsNormalUser = true;
-            m_loginFlowBusy = false;
-            enterMenuHomePage();
-            return;
-        }
-        if (roleDlg.choice() == RoleSelectDialog::Choice::Cancelled) {
-            m_loginFlowBusy = false;  // 先解锁再注销，保证注销后自动刷脸登录可正常触发
-            onLogout();
-            return;
-        }
-        // 选择管理员身份：按管理侧流程继续
-        m_userModeAsNormalUser = false;
+    qInfo() << "[MainWindow] 登录分流: 姓名=" << user["realName"].toString()
+            << "角色=" << role << "管理权限=" << (isAdmin ? QStringLiteral("是") : QStringLiteral("否"));
+    // 未知角色（含空值）按普通用户收敛，与权限守卫保持一致，避免分流与菜单判定不一致
+    if (!isAdmin && role != SC::ROLE_USER) {
+        qWarning() << "[MainWindow] 未知角色按普通用户处理:" << role;
     }
 
     m_loginFlowBusy = false;
-    // 管理员身份进入：显示功能导航主页（遮罩过渡态在此结束）
+    // 两类角色都进入功能导航主页，卡片由 refreshMenuCards 按角色注入
     enterMenuHomePage();
 }
 
@@ -629,37 +612,41 @@ void MainWindow::enterMenuHomePage() {
 
 /**
  * @brief 按当前登录角色刷新导航主页：欢迎语与功能卡片
- * @note 管理侧注入8项功能卡片（与侧边栏菜单同源）；普通用户注入3张卡片
+ * @note 卡片按角色权限矩阵从统一菜单表注入：管理员12张、普通用户9张
+ *       （人员管理/导入导出/系统设置仅管理员可见）
  */
 void MainWindow::refreshMenuCards() {
     if (!m_menuHomePage) return;
     m_menuHomePage->setUserName(m_user["realName"].toString());
 
-    const bool adminSide = (m_user["role"].toString() == SC::ROLE_ADMIN
-                         || m_user["role"].toString() == SC::ROLE_MANAGER)
-                         && !m_userModeAsNormalUser;
+    const bool adminSide = (m_user["role"].toString() == SC::ROLE_ADMIN);
     QList<MenuHomePage::MenuCard> cards;
-    if (adminSide) {
-        for (const auto& entry : adminMenuEntries()) {
-            cards.append({entry.key, entry.icon, entry.label});
-        }
-    } else {
-        cards.append({kActionBorrowReturn, QStringLiteral("🔄"), QStringLiteral("借用归还")});
-        cards.append({kActionQuery,        QStringLiteral("🔍"), QStringLiteral("查  询")});
-        cards.append({kActionOpLog,        QStringLiteral("📝"), QStringLiteral("操作日志")});
+    for (const auto& entry : menuEntries()) {
+        // adminOnly 的功能仅管理员可见；普通用户的页面访问权由 showPage 白名单统一守卫
+        if (entry.adminOnly && !adminSide) continue;
+        cards.append({entry.key, entry.icon, entry.label});
     }
     m_menuHomePage->setCards(cards);
+
+    // 顶部常驻统计条：按现行代码口径（总数=在库+借出+待入库+出库，不含维护中）
+    const QJsonObject stats = db::ToolDAO().getToolStats(AppConfig::instance().localMachineGroupId());
+    m_menuHomePage->setStatsText(QStringLiteral("共 %1 个工具 · 已借出 %2 · 在库 %3")
+        .arg(stats["totalCount"].toInt())
+        .arg(stats["borrowedCount"].toInt())
+        .arg(stats["inStockCount"].toInt()));
 }
 
 /**
  * @brief 功能导航主页卡片点击分流
- * @param key 卡片标识：管理侧为页面注册名直接跳转（能不能进由 showPage 统一判断）；
- *            普通用户为动作标识，弹出对应会话/明细/操作日志对话框
+ * @param key 卡片标识：动作标识弹出对应会话/明细/日志/盘点对话框（两种角色共用）；
+ *            页面注册名走统一跳转链路（能不能进由 showPage 白名单判断）
  */
 void MainWindow::onMenuCardClicked(const QString& key) {
     if (key == kActionBorrowReturn) { startCabinetSession(); return; }
     if (key == kActionQuery)        { showUserBorrowDetail(); return; }
     if (key == kActionOpLog)        { showUserOperationLog(); return; }
+    if (key == kActionCleanup)      { startToolCleanup(); return; }
+    if (key == kActionDamageQuery)  { showDamageQuery(); return; }
     navigateToPage(key);  // 页面注册名：走统一跳转链路（刷新/遮罩动画、按角色限制可访问页面）
 }
 
@@ -809,6 +796,275 @@ void MainWindow::showUserBorrowDetail() {
 }
 
 /**
+ * @brief 工具一键清理：不开柜门，先开灯、再请求识别，弹当前盘点结果（只读不写库）
+ * @note 前置闸门=边缘机在线且8路相机正常；失败均只提示不写库；
+ *       盘点以全货位基线为准，识别清单逐货位比对，统计按现行代码口径（在库+借出+待入库+出库）
+ */
+void MainWindow::startToolCleanup() {
+    if (!m_edgeService) {
+        MessageDialog::showWarning(this, QStringLiteral("边缘机连接已断开，无法盘点。请检查连接后重试。"));
+        return;
+    }
+    if (!m_edgeService->isOnline()) {
+        MessageDialog::showWarning(this, QStringLiteral("边缘机连接已断开，无法盘点。请检查连接后重试。"));
+        return;
+    }
+    if (!m_edgeService->allCamerasOk()) {
+        MessageDialog::showWarning(this, QStringLiteral("摄像头状态异常，禁止盘点：请先确认所有摄像头正常。"));
+        return;
+    }
+
+    // 进度对话框（非模态，用 exec 的局部事件循环会挡住信号，故用 show + 完成/失败后 accept）
+    auto* dlg = new QDialog(this);
+    dlg->setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
+    dlg->setModal(true);
+    dlg->setStyleSheet(StyleHelper::dialogBackground());
+    auto* lay = new QVBoxLayout(dlg);
+    lay->setContentsMargins(40, 40, 40, 40);
+    lay->setSpacing(20);
+    auto* title = new QLabel(QStringLiteral("工具一键清理"));
+    title->setAlignment(Qt::AlignCenter);
+    title->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontTitle) + " font-weight:700; color:%1;")
+                             .arg(StyleHelper::textColor()));
+    lay->addWidget(title);
+    auto* status = new QLabel(QStringLiteral("正在开启柜内照明，请稍候…"));
+    status->setAlignment(Qt::AlignCenter);
+    status->setWordWrap(true);
+    status->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " color:%1;")
+                              .arg(StyleHelper::textSecondary()));
+    lay->addWidget(status, 1);
+
+    // 用 shared_ptr 管理状态，保证晚到的信号在对话框关闭后不悬垂
+    auto state = std::make_shared<QString>();      // 当前灯光请求编号
+    auto recogId = std::make_shared<QString>();    // 当前识别请求编号
+    auto finished = std::make_shared<bool>(false);
+
+    auto fail = [dlg, status, finished](const QString& reason) {
+        if (*finished) return;
+        *finished = true;
+        status->setText(reason);
+        status->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " color:#ff4d4f;"));
+        QTimer::singleShot(1600, dlg, [dlg] { dlg->accept(); });
+    };
+
+    // 识别完成 → 比对并展示盘点结果
+    auto onRecognized = [this, dlg, lay, status, finished, recogId](const QString& id, const RecognizeResult& result) {
+        if (*finished || recogId->isEmpty() || id != *recogId) return;
+        *finished = true;
+
+        // 识别清单：货位 → 识别到的工具编号（空串=货位无工具）
+        QHash<QString, QString> spotted;
+        for (const RecognizeItem& item : result.items)
+            spotted.insert(item.position, item.toolId);
+
+        // 全货位基线（含空位），按机组隔离
+        db::ToolDAO toolDao;
+        const int groupId = AppConfig::instance().localMachineGroupId();
+        const QJsonArray baseline = toolDao.findAllRegisteredPositions(groupId);
+
+        int inStockCount = 0;
+        int borrowedCount = 0;
+        QStringList missingRows;   // 库内在库、柜内识别为空
+        QStringList borrowedRows;  // 库内借出、确认不在柜
+        for (const QJsonValue& v : baseline) {
+            const QJsonObject row = v.toObject();
+            const QString pos = common::formatPosition(row["cabinetName"].toString(),
+                                                        row["layer"].toString(),
+                                                        row["position"].toString());
+            const QString expectedCode = row["toolCode"].toString();
+            const QString toolName = row["toolName"].toString();
+            const QString seenCode = spotted.value(pos);
+
+            if (!expectedCode.isEmpty() && !seenCode.isEmpty()) {
+                // 库内在库且柜内识别到：匹配才算在库（编号不一致也记异常）
+                if (expectedCode == seenCode) {
+                    ++inStockCount;
+                } else {
+                    missingRows << QStringLiteral("%1：库内 %2，柜内 %3")
+                                   .arg(pos, expectedCode, seenCode);
+                }
+            } else if (!expectedCode.isEmpty() && seenCode.isEmpty()) {
+                missingRows << QStringLiteral("%1：%2（%3）未在柜内识别到")
+                               .arg(pos, toolName, expectedCode);
+            } else if (expectedCode.isEmpty() && !seenCode.isEmpty()) {
+                // 库内该货位空、柜内识别到工具：错放/未登记，记录异常
+                missingRows << QStringLiteral("%1：柜内出现 %2，库内该货位为空")
+                               .arg(pos, seenCode);
+            }
+        }
+        // 借出中的工具（不在柜，属正常）：列出借用人
+        const QJsonArray borrowedPositions = toolDao.findBorrowedOutPositions(groupId);
+        for (const QJsonValue& v : borrowedPositions) {
+            const QJsonObject row = v.toObject();
+            const QString pos = common::formatPosition(row["cabinetName"].toString(),
+                                                        row["layer"].toString(),
+                                                        row["position"].toString());
+            const QString toolCode = row["toolCode"].toString();
+            ++borrowedCount;
+            QString borrower = QStringLiteral("未知");
+            const QJsonArray recs = db::RecordDAO().findByToolId(row["toolId"].toInt(), 1);
+            if (!recs.isEmpty())
+                borrower = recs.first().toObject()["user_name"].toString();
+            if (borrower.isEmpty()) borrower = QStringLiteral("未知");
+            borrowedRows << QStringLiteral("%1：%2（%3）— %4")
+                            .arg(pos, row["toolName"].toString(), toolCode, borrower);
+        }
+
+        // 关闭灯光（失败不影响结果展示）
+        m_edgeService->requestLight(false);
+
+        // 用表格展示盘点结果（在库/借出统计 + 异常明细）
+        status->setText(QStringLiteral("盘点完成（只读，未修改任何数据）"));
+        auto* table = new QTableWidget();
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->setSelectionBehavior(QAbstractItemView::SelectRows);
+        table->setAlternatingRowColors(false);
+        table->verticalHeader()->setVisible(false);
+        table->verticalHeader()->setDefaultSectionSize(46);
+        table->setStyleSheet(
+            "QTableWidget { background:white; border:1px solid #e0e0e0; border-radius:10px;"
+            "  " + StyleHelper::fontSize(StyleHelper::Token::FontInput) + " color:#333; gridline-color:#eee; }"
+            "QHeaderView::section { background:#f5f6f8; color:#999; " + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " font-weight:600;"
+            "  border:none; border-bottom:1px solid #e0e0e0; padding:10px 6px; }");
+        table->setColumnCount(1);
+        table->setHorizontalHeaderLabels({QStringLiteral("盘点明细")});
+        table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+
+        QStringList rows;
+        rows << QStringLiteral("当前在库 %1 件，已借出 %2 件，工具总数 %3 件")
+                .arg(inStockCount).arg(borrowedCount).arg(inStockCount + borrowedCount);
+        rows << QStringLiteral("异常货位 %1 处（仅展示，未修改任何数据）").arg(missingRows.size());
+        rows.append(missingRows);
+        if (!borrowedRows.isEmpty()) {
+            rows << QStringLiteral("— 借出工具与借用人 —");
+            rows.append(borrowedRows);
+        }
+        table->setRowCount(rows.size());
+        for (int i = 0; i < rows.size(); ++i)
+            table->setItem(i, 0, new QTableWidgetItem(rows.at(i)));
+        lay->addWidget(table, 1);
+
+        auto* closeBtn = new QPushButton(QStringLiteral("关  闭"));
+        closeBtn->setCursor(Qt::PointingHandCursor);
+        closeBtn->setStyleSheet(QString(
+            "QPushButton { background: %1; color: white; border: none; border-radius: 12px;"
+            "  " + StyleHelper::fontSize(StyleHelper::Token::FontHeading) + " font-weight: 700; min-height: 56px; }")
+            .arg(StyleHelper::primaryColor()));
+        connect(closeBtn, &QPushButton::clicked, dlg, &QDialog::accept);
+        lay->addWidget(closeBtn, 0, Qt::AlignCenter);
+        dlg->adjustSize();
+    };
+
+    // 灯光成功 → 发识别请求
+    connect(m_edgeService, &EdgeService::lightFinished, dlg,
+            [this, dlg, status, state, recogId, finished, fail, onRecognized](const QString& id, const LightResult& r) {
+                if (*finished || state->isEmpty() || id != *state) return;
+                if (!r.success) {
+                    fail(QStringLiteral("柜内灯光开启失败：%1").arg(r.message));
+                    return;
+                }
+                status->setText(QStringLiteral("照明已开启，正在请求柜内识别…"));
+                *recogId = m_edgeService->requestRecognize();
+                if (recogId->isEmpty())
+                    fail(QStringLiteral("识别请求未能发出，请检查边缘机连接后重试。"));
+            });
+    connect(m_edgeService, &EdgeService::lightFailed, dlg,
+            [state, fail](const QString& id, const QString& reason) {
+                if (!state->isEmpty() && !id.isEmpty() && id != *state) return;
+                fail(reason);
+            });
+    connect(m_edgeService, &EdgeService::recognizeFinished, dlg, onRecognized);
+    connect(m_edgeService, &EdgeService::recognizeFailed, dlg,
+            [recogId, fail](const QString& id, const QString& reason) {
+                if (!recogId->isEmpty() && !id.isEmpty() && id != *recogId) return;
+                fail(reason);
+            });
+
+    UiFit::showFullScreenFit(dlg, this);
+    *state = m_edgeService->requestLight(true);
+    if (state->isEmpty())
+        fail(QStringLiteral("灯光控制请求未能发出，请检查边缘机连接后重试。"));
+    dlg->exec();
+    delete dlg;
+}
+
+/**
+ * @brief 弹出工具报损查询对话框（所有角色可进，展示全部打标为报损的借用记录）
+ * @note 数据源 RecordDAO::findBorrowsByPurpose(damage)，按借用时间倒序；
+ *       每行展示工具名/编号/位置/打标人/用途，只读，不做写库操作
+ */
+void MainWindow::showDamageQuery() {
+    db::RecordDAO dao;
+    const QList<BorrowRecord> records = dao.findBorrowsByPurpose(SC::PURPOSE_DAMAGE, 200);
+
+    QDialog dlg(this);
+    dlg.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
+    dlg.setModal(true);
+    dlg.setStyleSheet(StyleHelper::dialogBackground());
+
+    auto* lay = new QVBoxLayout(&dlg);
+    lay->setContentsMargins(40, 28, 40, 36);
+    lay->setSpacing(14);
+    attachDialogTopBar(&dlg, QStringLiteral("工具报损"));
+
+    auto* statLabel = new QLabel(QStringLiteral("共 %1 件报损工具").arg(records.size()));
+    statLabel->setAlignment(Qt::AlignCenter);
+    statLabel->setStyleSheet(QString("font-size: 17px; color: %1; background: transparent;")
+                                 .arg(StyleHelper::textSecondary()));
+    lay->addWidget(statLabel);
+
+    auto* table = new QTableWidget();
+    table->setColumnCount(6);
+    table->setHorizontalHeaderLabels({QStringLiteral("借用时间"), QStringLiteral("工具名称"),
+                                      QStringLiteral("工具编号"), QStringLiteral("规格"),
+                                      QStringLiteral("打标人"), QStringLiteral("用途")});
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setAlternatingRowColors(false);
+    table->setStyleSheet(
+        "QTableWidget { background:white; border:1px solid #e0e0e0; border-radius:10px;"
+        "  " + StyleHelper::fontSize(StyleHelper::Token::FontInput) + " color:#333; gridline-color:#eee; }"
+        "QHeaderView::section { background:#f5f6f8; color:#999; " + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " font-weight:600;"
+        "  border:none; border-bottom:1px solid #e0e0e0; padding:10px 6px; }"
+        "QTableWidget::item { padding:8px 6px; }");
+    table->verticalHeader()->setVisible(false);
+    table->verticalHeader()->setDefaultSectionSize(46);
+    table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    table->setRowCount(records.size());
+    for (int i = 0; i < records.size(); ++i) {
+        const BorrowRecord& r = records.at(i);
+        table->setItem(i, 0, new QTableWidgetItem(r.borrowTime.toString(SC::DATE_TIME_FORMAT)));
+        table->setItem(i, 1, new QTableWidgetItem(r.toolName));
+        table->setItem(i, 2, new QTableWidgetItem(r.toolCode));
+        table->setItem(i, 3, new QTableWidgetItem(r.toolSpec));
+        table->setItem(i, 4, new QTableWidgetItem(r.realName.isEmpty() ? r.userName : r.realName));
+        table->setItem(i, 5, new QTableWidgetItem(QStringLiteral("报损")));
+    }
+    if (records.isEmpty()) {
+        auto* emptyLabel = new QLabel(QStringLiteral("暂无报损工具"));
+        emptyLabel->setAlignment(Qt::AlignCenter);
+        emptyLabel->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontTitle) + " color: %1; background: transparent; padding: 24px;")
+                                      .arg(StyleHelper::textSecondary()));
+        lay->addWidget(emptyLabel);
+    }
+    lay->addWidget(table, 1);
+
+    auto* closeBtn = new QPushButton(QStringLiteral("关  闭"));
+    closeBtn->setCursor(Qt::PointingHandCursor);
+    closeBtn->setStyleSheet(QString(
+        "QPushButton { background: %1; color: white; border: none; border-radius: 12px;"
+        "  " + StyleHelper::fontSize(StyleHelper::Token::FontHeading) + " font-weight: 700; min-height: 56px; min-width: 260px; }"
+        "QPushButton:hover { background: %2; }"
+    ).arg(StyleHelper::primaryColor(), StyleHelper::primaryHover()));
+    connect(closeBtn, &QPushButton::clicked, &dlg, &QDialog::accept);
+    lay->addWidget(closeBtn, 0, Qt::AlignCenter);
+
+    UiFit::showFullScreenFit(&dlg, this);
+    dlg.exec();
+}
+
+/**
  * @brief 弹出操作日志对话框（普通用户"操作日志"卡片，全屏模态触屏风格）
  * @note 展示系统全部操作日志（按时间倒序取最近200条），列：时间/类型/内容/操作人；
  *       数据源 RecordDAO::findOperationLogsAll（DAO层现成接口）；
@@ -918,7 +1174,6 @@ TopBar* MainWindow::attachDialogTopBar(QDialog* dlg, const QString& title) {
     topBar->setUserAreaVisible(true);
     topBar->setHomeButtonVisible(true);
     topBar->setUserName(m_user["realName"].toString());
-    topBar->setDepartment(m_user["department"].toString());
     topBar->setVersionText(AppConfig::instance().appVersion());
     if (auto* lay = qobject_cast<QVBoxLayout*>(dlg->layout())) {
         lay->insertWidget(0, topBar);
@@ -952,10 +1207,8 @@ void MainWindow::showHelpManual() {
  */
 void MainWindow::onLogout() {
     m_user = QJsonObject();
-    m_userModeAsNormalUser = false;  // 复位身份标志，避免下次登录沿用上次选择
     // 顶栏恢复未登录显示，侧边栏不展示用户信息故无需处理
     m_topBar->setUserName(QStringLiteral("未登录"));
-    m_topBar->setDepartment("");
     m_topBar->setHomeButtonVisible(false);  // 注销回登录页后隐藏"主页"按钮
     updateSidebarVisibility();
   // 退出登录必须重置LoginPage所有状态

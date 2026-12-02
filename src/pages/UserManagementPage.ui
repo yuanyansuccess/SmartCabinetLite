@@ -49,29 +49,6 @@ QPushButton:pressed{}</string></property>
       </widget>
      </item>
      <item>
-      <widget class="QFrame" name="deptFilterWrap">
-       <property name="minimumSize"><size><width>0</width><height>48</height></size></property>
-       <property name="maximumSize"><size><width>16777215</width><height>48</height></size></property>
-       <property name="styleSheet"><string notr="true">QFrame{border:2px solid #e0e0e0;border-radius:12px;background:#fff;}</string></property>
-       <layout class="QHBoxLayout" name="deptFilterInnerLayout">
-        <property name="spacing"><number>0</number></property>
-        <property name="leftMargin"><number>0</number></property>
-        <property name="topMargin"><number>0</number></property>
-        <property name="rightMargin"><number>0</number></property>
-        <property name="bottomMargin"><number>0</number></property>
-        <item>
-         <widget class="QPushButton" name="deptFilterBtn">
-          <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
-          <property name="styleSheet"><string notr="true">QPushButton{padding:0 16px;border:none;border-radius:10px;
-font-size:16px;background:transparent;color:#333;text-align:left;min-width:120px;}
-QPushButton:hover{background:#f5f7fa;}</string></property>
-          <property name="text"><string>部门筛选</string></property>
-         </widget>
-        </item>
-       </layout>
-      </widget>
-     </item>
-     <item>
       <widget class="QWidget" name="roleFilterSlot">
        <layout class="QHBoxLayout" name="roleFilterSlotLayout">
         <property name="leftMargin"><number>0</number></property>
@@ -126,9 +103,7 @@ QPushButton:pressed{}</string></property>
         <property name="editTriggers"><set>QAbstractItemView::NoEditTriggers</set></property>
         <attribute name="verticalHeaderVisible"><bool>false</bool></attribute>
         <attribute name="horizontalHeaderStretchLastSection"><bool>false</bool></attribute>
-        <column><property name="text"><string>工号</string></property></column>
         <column><property name="text"><string>姓名</string></property></column>
-        <column><property name="text"><string>部门</string></property></column>
         <column><property name="text"><string>角色</string></property></column>
         <column><property name="text"><string>操作</string></property></column>
        </widget>

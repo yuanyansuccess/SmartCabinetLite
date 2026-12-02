@@ -8,15 +8,14 @@
 #include "BorrowService.h"
 #include "db/RecordDAO.h"
 #include "db/ToolDAO.h"
-#include "db/TaskTypeDAO.h"
 #include <QDateTime>
 #include <QDebug>
 #include "common/Constants.h"
+#include "common/StatusValues.h"   // 借用用途取值校验
 
 // 修复LNK2005：db/层已包裹namespace db
 using db::RecordDAO;
 using db::ToolDAO;
-using db::TaskTypeDAO;
 
 BorrowService::BorrowService(QObject* parent) : QObject(parent) {}
 
@@ -29,12 +28,15 @@ BorrowService::BorrowService(QObject* parent) : QObject(parent) {}
  * @param reason 借用原因
  * @param expectedReturnTime 预计归还时间文本
  * @param flowNo 借用流水号
+ * @param machineGroupId 本机组ID（机组隔离校验）
+ * @param purpose 用途：borrow/quality/damage，非法取值按 borrow 处理
  * @return success=是否成功，message=失败原因，recordId=新建记录ID（失败为0）
  * @note 校验入参与机组归属后在同一事务内写入借用记录并回写位置状态，任一步失败整体回滚
  */
 BorrowService::Result BorrowService::borrowTool(int userId, int toolId, int mappingId, int quantity,
                                                  const QString& reason, const QString& expectedReturnTime,
-                                                 const QString& flowNo, int machineGroupId) {
+                                                 const QString& flowNo, int machineGroupId,
+                                                 const QString& purpose) {
     Result r;  // 默认为 {success=false, recordId=0}，失败路径无需再赋 -1
 
     // 表单校验
@@ -90,6 +92,8 @@ BorrowService::Result BorrowService::borrowTool(int userId, int toolId, int mapp
     rec["userId"] = userId;
     rec["quantity"] = quantity;
     rec["purpose"] = reason;
+    // 用途独立落库：reason 是借用原因文本，purposeType 是用户打标的用途
+    rec["purposeType"] = SC::isPurposeValid(purpose) ? purpose : SC::PURPOSE_BORROW;
     rec["expectedReturnTime"] = expectedReturnTime;
     rec["status"] = SC::RECORD_BORROWING;
 
@@ -129,22 +133,6 @@ BorrowService::Result BorrowService::borrowTool(int userId, int toolId, int mapp
 QJsonObject BorrowService::getAllRecords(int page, int pageSize) {
     RecordDAO dao;
     return dao.findAll(0, 0, "", "", "", page, pageSize);
-}
-
-/**
- * @brief 查询全部启用的任务类型
- * @return 任务类型数组
- */
-QJsonArray BorrowService::getTaskTypes() { TaskTypeDAO dao; return dao.findAllActive(); }
-
-/**
- * @brief 按任务类型查询推荐工具
- * @param typeIds 任务类型ID列表
- * @param machineGroupId 机组ID，用于限定只返回本机组工具
- * @return 工具数组
- */
-QJsonArray BorrowService::getRecommendedTools(const QList<int>& typeIds, int machineGroupId) {
-    TaskTypeDAO dao; return dao.findRecommendedToolsByTypes(typeIds, machineGroupId);
 }
 
 /**

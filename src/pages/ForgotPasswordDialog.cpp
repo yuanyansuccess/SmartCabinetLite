@@ -305,7 +305,7 @@ void ForgotPasswordDialog::verifyOnce() {
     if (result.success && result.userId > 0) {
         m_userId = result.userId;
         if (m_verifyError) m_verifyError->setVisible(false);
-        gotoResetPage(result.realName, result.workNo);
+        gotoResetPage(result.realName);
         return;
     }
     // 人脸库中无匹配人员时继续采集也不会通过，本轮到此结束，由用户决定是否再试
@@ -444,16 +444,14 @@ void ForgotPasswordDialog::onRetryVerify() {
 }
 
 /**
- * @brief 切换到设密页并展示已验证用户身份
+ * @brief 切换到设密页并展示已验证用户姓名
  * @param realName 用户姓名
- * @param workNo 工号
  */
-void ForgotPasswordDialog::gotoResetPage(const QString& realName, const QString& workNo) {
+void ForgotPasswordDialog::gotoResetPage(const QString& realName) {
     stopVerifySession();
     if (m_userLabel) {
-        m_userLabel->setText(QStringLiteral("✓ 身份验证通过：%1（工号 %2）")
-                                 .arg(realName.isEmpty() ? QStringLiteral("本人") : realName)
-                                 .arg(workNo));
+        m_userLabel->setText(QStringLiteral("✓ 身份验证通过：%1")
+                                 .arg(realName.isEmpty() ? QStringLiteral("本人") : realName));
     }
     if (m_pages) m_pages->setCurrentIndex(1);
 }

@@ -1,6 +1,6 @@
 /**
  * @file MainWindow.h
- * @brief 主窗口 - TopBar(68px) + 左侧240px深蓝侧边栏 + QStackedWidget
+ * @brief 主窗口 - TopBar(68px) + 左侧264px深蓝侧边栏 + QStackedWidget
  * @author 袁燕
  */
 #pragma once
@@ -47,7 +47,7 @@ private slots:
     void onLoginSuccess(const QJsonObject& user);
     void onLogout();
     void navigateToPage(const QString& name);
-    /// 功能导航主页卡片点击分流：管理员页面名跳转，普通用户动作弹窗
+    /// 功能导航主页卡片点击分流：动作标识弹会话/对话框，页面名统一跳转
     void onMenuCardClicked(const QString& key);
     void onBackupCheckTimeout();  // 定时检查是否到了备份时间
 
@@ -57,16 +57,20 @@ private:
     QWidget* createSidebar();
     void updateSidebarActive(const QString& name);
     void updateSidebarVisibility();
-    /// 进入功能导航主页：按当前登录角色注入卡片（管理员8项/普通用户3项）
+    /// 进入功能导航主页：按当前登录角色注入卡片
     void enterMenuHomePage();
     /// 按当前登录角色刷新导航主页卡片与欢迎语
     void refreshMenuCards();
-    /// 启动普通用户开柜借用/归还会话（会话结束回导航主页）
+    /// 启动开柜借用/归还会话（两种角色共用，会话结束回导航主页）
     void startCabinetSession();
-    /// 弹出当前用户借用明细对话框（普通用户"查询"卡片）
+    /// 弹出当前用户借用明细对话框（"借用明细查询"卡片）
     void showUserBorrowDetail();
-    /// 弹出操作日志对话框（普通用户"操作日志"卡片）
+    /// 弹出操作日志对话框（"操作日志查看"卡片）
     void showUserOperationLog();
+    /// 工具一键清理：不开柜门，开灯→请求识别→弹当前盘点结果（只读，不写库）
+    void startToolCleanup();
+    /// 弹出工具报损查询对话框（所有角色可进，展示全部报损工具）
+    void showDamageQuery();
     /// 全屏打开内置HTML操作手册（TopBar"帮助"按钮触发）
     void showHelpManual();
     /// 给全屏对话框挂管理员同款顶栏（复用TopBar组件，普通用户子界面头部统一）
@@ -88,9 +92,7 @@ private:
     QList<QPushButton*> m_navButtons;
 
     QJsonObject m_user;
-    /// 管理用户本次是否选择"以普通用户身份登录"：true=按普通用户权限显示菜单与页面
-    bool m_userModeAsNormalUser = false;
-    /// 登录过渡流程进行中（强制改密/身份选择弹窗期间）：防loginSuccess重入导致弹窗叠加
+    /// 登录过渡流程进行中（强制改密弹窗期间）：防loginSuccess重入导致弹窗叠加
     bool m_loginFlowBusy = false;
 
     // 10个页面（人脸录入功能集成在人员管理页）

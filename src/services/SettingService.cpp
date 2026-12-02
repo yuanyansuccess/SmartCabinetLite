@@ -1,19 +1,17 @@
 /**
  * @file SettingService.cpp
  * @brief 系统设置服务实现 — 告警日志、台账统计、系统配置
- *        本层只做业务组织，SQL 统一在 db/ 层（AlertDAO/RecordDAO/DepartmentDAO）
+ *        本层只做业务组织，SQL 统一在 db/ 层（AlertDAO/RecordDAO）
  * @author 袁燕
  */
 #include "SettingService.h"
 #include "db/RecordDAO.h"
 #include "db/AlertDAO.h"
-#include "db/DepartmentDAO.h"
 #include <QDebug>
 
 // 统一使用 db/ 目录，消除 dao/ 与 db/ 混用冗余
 using db::RecordDAO;
 using db::AlertDAO;
-using db::DepartmentDAO;
 
 SettingService::SettingService(QObject* parent) : QObject(parent) {}
 
@@ -39,21 +37,7 @@ QJsonObject SettingService::getAllAlerts(int page, int pageSize, const QString& 
  * @return 含借用总次数、归还总次数、逾期数与活跃用户数的对象
  */
 QJsonObject SettingService::getLedgerStats() {
-    // SQL 由 RecordDAO::getLedgerStats 实现（含分类/部门维度统计）
+    // SQL 由 RecordDAO::getLedgerStats 实现（含分类维度统计）
     RecordDAO dao;
     return dao.getLedgerStats();
-}
-
-/**
- * @brief 查询全部部门
- * @return 部门名称数组
- */
-QJsonArray SettingService::getDepartments() {
-    QJsonArray arr;
-    // 使用DepartmentDAO替代裸SQL
-    DepartmentDAO deptDao;
-    QStringList names = deptDao.allNames();
-    for (const QString& name : names)
-        arr.append(name);
-    return arr;
 }

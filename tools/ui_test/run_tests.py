@@ -189,12 +189,12 @@ def run_host_ui_suite(report: Report):
     host = None
     try:
         host = Host(CFG)
-        work_no = CFG["test_user"]["work_no"]
+        username = CFG["test_user"]["username"]
         password = CFG["test_user"]["password"]
         host.launch()
-        ok = host.login_keypad(work_no, password)
+        ok = host.login_keypad(username, password)
         if ok:
-            c.detail = f"已用账号 {work_no} 登录进入主页"
+            c.detail = f"已用姓名 {username} 登录进入主页"
         else:
             c.skip("未检测到主页（界面登录未成功）")
     except Exception as e:

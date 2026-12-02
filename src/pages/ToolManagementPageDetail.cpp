@@ -331,7 +331,7 @@ QList<QJsonObject> ToolManagementPage::collectOperationRecords(ToolDetailCtx& ct
 }
 
 /**
- * @brief 填充操作记录表格：操作人/操作时间/操作类型/任务类型/状态
+ * @brief 填充操作记录表格：操作人/操作时间/操作类型/借用原因/状态
  * @param recordTable 记录表格控件
  * @param allRecords 全部记录列表
  */
@@ -339,7 +339,7 @@ void ToolManagementPage::fillRecordTable(QTableWidget* recordTable, const QList<
     recordTable->setColumnCount(5);
     recordTable->setHorizontalHeaderLabels({
         QStringLiteral("操作人"), QStringLiteral("操作时间"), QStringLiteral("操作类型"),
-        QStringLiteral("任务类型"), QStringLiteral("状态")
+        QStringLiteral("借用原因"), QStringLiteral("状态")
     });
     recordTable->setRowCount(allRecords.size());
     recordTable->verticalHeader()->setVisible(false);
@@ -350,7 +350,7 @@ void ToolManagementPage::fillRecordTable(QTableWidget* recordTable, const QList<
     recordTable->setColumnWidth(1, 170);  // 加宽确保 yyyy-MM-dd HH:mm 完整显示
     recordTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);    // 操作类型
     recordTable->setColumnWidth(2, 80);
-    recordTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);  // 任务类型
+    recordTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);  // 借用原因
     recordTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);    // 状态
     recordTable->setColumnWidth(4, 90);
     recordTable->horizontalHeader()->setStretchLastSection(false);
@@ -360,13 +360,11 @@ void ToolManagementPage::fillRecordTable(QTableWidget* recordTable, const QList<
         QString opType = rec["type"].toString();
         const common::OperationType opTypeEnum = common::toOperationType(opType);
 
-        // 操作人（借用/归还记录使用userName+workNo，入库/出库记录使用operator）
+        // 操作人（借用/归还记录使用userName，入库/出库记录使用operator）
         QString operatorName;
         if (opTypeEnum == common::OperationType::Borrow || opTypeEnum == common::OperationType::Return) {
-            QString userName = rec["userName"].toString();
-            QString workNo = rec["userWorkNo"].toString();
-            operatorName = userName.isEmpty() ? QStringLiteral("--")
-                : (workNo.isEmpty() ? userName : QStringLiteral("%1(%2)").arg(userName, workNo));
+            operatorName = rec["userName"].toString();
+            if (operatorName.isEmpty()) operatorName = QStringLiteral("--");
         } else {
             operatorName = rec["operator"].toString();
             if (operatorName.isEmpty()) operatorName = QStringLiteral("--");
@@ -393,7 +391,7 @@ void ToolManagementPage::fillRecordTable(QTableWidget* recordTable, const QList<
         ).arg(typeColor));
         recordTable->setCellWidget(i, 2, typeLabel);
 
-        // 任务类型（借用=任务类型/借用原因，入库=供应商，出库=出库原因）
+        // 借用原因（入库=供应商，出库=出库原因）
         QString remark;
         if (opTypeEnum == common::OperationType::Borrow) remark = rec["borrowReason"].toString();
         else if (opTypeEnum == common::OperationType::CheckIn) remark = rec["supplier"].toString();

@@ -16,7 +16,6 @@ public:
     explicit TopBar(QWidget* parent = nullptr);
 
     void setUserName(const QString& name);
-    void setDepartment(const QString& dept);
     void setPageTitle(const QString& title);
     /// 控制右侧用户信息区显隐（登录页应隐藏）
     void setUserAreaVisible(bool visible);
@@ -39,7 +38,6 @@ private:
 
     QLabel* m_clockLabel;
     QLabel* m_userNameLabel;
-    QLabel* m_userDeptLabel;
     QLabel* m_userAvatar;
     QLabel* m_pageTitle;
     QLabel* m_versionLabel = nullptr;  // 软件版本标签

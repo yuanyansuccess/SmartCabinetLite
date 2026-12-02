@@ -4,7 +4,6 @@
  * @author 袁燕
  * 搜索框集成SoftKeyboard + 表格内边距与Web一致
  * 借用确认流程优化：确认对话框→工具核对→写入记录
- * 推荐工具默认勾选 + 多工具借用 + 全部工具列表中标记推荐
  * 添加分页功能（全部工具表+借用记录表）
  */
 #pragma once
@@ -60,10 +59,6 @@ signals:
 private slots:
     void onToolSelected(int row, int col);
     void onBorrowConfirm();
-    // 任务类型下拉面板相关
-    void onTaskTypeBtnClicked();
-    void onFilterTaskTypes();
-    void onConfirmTaskTypes();
     // 分页
     void onToolPrevPage();     // 全部工具表上一页
     void onToolNextPage();     // 全部工具表下一页
@@ -73,8 +68,6 @@ private slots:
 private:
     void setupUI();
     // 数据加载
-    void loadTaskTypes();
-    void loadRecommendedTools();
     void loadAllTools();
     void loadBorrowRecords();
     // 刷新全部工具列表（推荐工具排前面+已添加标记）
@@ -104,18 +97,10 @@ private:
 
     // 借用任务Tab
     QLabel* m_userInfoLabel = nullptr;  // 借用人
-    QLabel* m_workNoLabel = nullptr;    // 工号
-    QLabel* m_deptLabel = nullptr;      // 所属机组
+    QLabel* m_groupLabel = nullptr;      // 所属机组
     QLabel* m_dateLabel = nullptr;      // 日期
     QLabel* m_flowNoDisplay;  // 任务单号显示
 
-    // 任务类型多选下拉
-    QPushButton* m_taskTypeBtn;  // 任务类型下拉按钮
-    QDialog* m_taskTypePopup;  // 任务类型下拉面板（QDialog+Popup避免checkbox事件被拦截）
-    QLineEdit* m_taskTypeSearch;  // 任务类型搜索框
-    QVBoxLayout* m_taskTypeListLayout;  // 任务类型列表布局
-    QList<QPair<QString, QCheckBox*>> m_taskTypeCheckBoxes;  // 任务类型复选框列表
-    QList<int> m_selectedTypeIds;
 
     QLabel* m_recommendHint;  // 推荐提示
     QTableWidget* m_allToolTable;
@@ -129,8 +114,6 @@ private:
     QList<SelectedToolInfo> m_selectedTools;
     QSet<int> m_selectedToolIds;  // O(1)快速查找，用toolId（按工具种类选中）
     QSet<int> m_recommendedToolIds;  // 推荐工具ID集合（用toolId）
-    // 选中的任务类型名称列表，用于借用时写入borrow_reason保持归还页任务类型一致
-    QStringList m_selectedTypeNames;
     QJsonArray m_allToolsCache;  // 缓存全量工具数据，避免onBorrowConfirm重复查库
 
     // 展开后的借用清单（一个位置=一个工具，quantity>1时按位置展开）

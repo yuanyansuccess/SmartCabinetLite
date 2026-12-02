@@ -47,8 +47,7 @@ private:
 
   // 用户信息条（横向布局与ToolBorrowPage一致）
     QLabel* m_userNameLabel;           // 归还人
-    QLabel* m_workNoLabel;             // 工号
-    QLabel* m_deptLabel = nullptr;     // 所属机组
+    QLabel* m_groupLabel = nullptr;     // 所属机组
     QLabel* m_dateLabel;               // 日期
 
     // 提示栏

@@ -5,9 +5,9 @@
  */
 #include "UserController.h"
 #include "services/AuthService.h"  // 口令加盐哈希工具（与登录链路共用同一实现）
-#include "db/DepartmentDAO.h"  // 部门数据访问接口
 #include "services/FaceRecognitionService.h"  // 人脸录入统一入口（内含查重）
 #include "common/Constants.h"
+#include "common/UserInputValidator.h"  // 姓名格式校验的唯一来源
 
 UserController::UserController(QObject* parent) : QObject(parent) {}
 
@@ -16,17 +16,16 @@ UserController::UserController(QObject* parent) : QObject(parent) {}
  * @param page 页码，从1开始
  * @param pageSize 每页条数
  * @param keyword 关键字，为空不过滤
- * @param dept 部门，为空不过滤
  * @param status 状态，为空不过滤
  * @param role 角色，为空不过滤
  * @return 含 list 数组与 total 总数的分页结果
  */
 UserController::PageResult UserController::getUserList(int page, int pageSize,
-    const QString& keyword, const QString& dept, const QString& status, const QString& role) {
+    const QString& keyword, const QString& status, const QString& role) {
     PageResult r;
     r.page = page; r.pageSize = pageSize;
-    r.total = m_dao.countUsers(keyword, dept, status, role);
-    r.list  = m_dao.findAllUsers(page, pageSize, keyword, dept, status, role);
+    r.total = m_dao.countUsers(keyword, status, role);
+    r.list  = m_dao.findAllUsers(page, pageSize, keyword, status, role);
     return r;
 }
 
@@ -40,20 +39,26 @@ User UserController::getUserById(int userId) {
 }
 
 /**
+ * @brief 判断姓名是否已被其他未注销账户占用（禁用账户同样占用）
+ * @param name 待检查的姓名
+ * @param excludeUserId 编辑场景排除自身，大于0时生效
+ * @return true=已存在同名账户
+ */
+bool UserController::isNameExists(const QString& name, int excludeUserId) {
+    QJsonObject existing = m_dao.findUserByRealName(name.trimmed(), excludeUserId);
+    return !existing.isEmpty();
+}
+
+/**
  * @brief 新增用户
- * @param user 用户实体，username 与 workNo 会被校验
+ * @param user 用户实体，姓名格式与重名会被校验
  * @param password 初始口令，内部加盐哈希后存储
  * @return 新用户ID；校验或写入失败返回 -1
  */
 int UserController::createUser(const User& user, const QString& password) {
-    // 增加诊断日志，定位批量导入失败的具体原因
-    if (!validateUsername(user.username)) {
-        qWarning() << "[createUser] 工号格式不合法:" << user.username
-                   << "(规则: 6-12位纯数字)";
-        return -1;
-    }
-    if (!validateWorkNo(user.workNo)) {
-        qWarning() << "[createUser] 工号已存在:" << user.workNo;
+    // 姓名即登录账号：先校验格式，再查重（注销账户不占重名）
+    if (!validateRealName(user.realName)) {
+        qWarning() << "[createUser] 姓名格式不合法或已存在:" << user.realName;
         return -1;
     }
 
@@ -64,6 +69,7 @@ int UserController::createUser(const User& user, const QString& password) {
     }
 
     User u = user;
+    u.username = u.realName;  // 登录账号统一取姓名
     u.passwordSalt = AuthService::generateSalt();
     u.passwordHash = AuthService::hashPassword(password, u.passwordSalt);
     // 保留调用方传入的status，不强制覆盖（批量导入需支持"禁用"状态）
@@ -76,8 +82,7 @@ int UserController::createUser(const User& user, const QString& password) {
         emit userCreated(id);
     } else {
         qWarning() << "[createUser] 数据库插入失败 | username:" << u.username
-                   << "workNo:" << u.workNo << "deptId:" << u.deptId
-                   << "department:" << u.department << "role:" << u.role;
+                   << "realName:" << u.realName << "role:" << u.role;
     }
     return id;
 }
@@ -85,10 +90,10 @@ int UserController::createUser(const User& user, const QString& password) {
 /**
  * @brief 更新用户信息
  * @param user 含用户ID与待更新字段的实体
- * @return true=更新成功；false=工号校验不通过或写入失败
+ * @return true=更新成功；false=姓名校验不通过或写入失败
  */
 bool UserController::updateUser(const User& user) {
-    if (!validateWorkNo(user.workNo, user.userId)) return false;
+    if (!validateRealName(user.realName, user.userId)) return false;
     bool ok = m_dao.updateUser(user);
     if (ok) emit userUpdated(user.userId);
     return ok;
@@ -191,28 +196,32 @@ bool UserController::resetPassword(int userId, const QString& newPwd, bool mustC
 }
 
 /**
- * @brief 校验登录账号格式（新建账户口径）
- * @param username 登录账号
- * @return true=为6~12位纯数字（闭区间含边界）
+ * @brief 删除用户（软删除）：检查无未归还工具后，置为 deleted 并清空人脸特征
+ * @param userId 用户ID
+ * @param reason 非空时回写删除被拒原因；成功时不修改
+ * @return true=删除成功；false=存在未归还工具或写库失败
+ * @note 检查与更新放在同一事务内，避免检查通过后有新借用写入；历史借用记录保留
  */
-bool UserController::validateUsername(const QString& username) {
-    // 新建账户工号为纯数字，6-12位（登录侧防呆用 common::isValidWorkNo 的1-32宽口径，
-    // 存量账户存在不足6位的工号，两者用途不同不能混用）
-    static QRegularExpression re("^[0-9]{6,12}$");
-    return re.match(username).hasMatch();
+bool UserController::deleteUser(int userId, QString* reason) {
+    if (userId <= 0) return false;
+    return m_dao.transaction([this, userId, reason]() {
+        if (m_recordDao.hasActiveBorrowsByUser(userId)) {
+            if (reason) *reason = QStringLiteral("该用户仍有未归还工具，请先完成归还后再删除");
+            return false;
+        }
+        return m_dao.deleteUserById(userId);
+    });
 }
 
 /**
- * @brief 校验工号是否合法且未被占用
- * @param workNo 工号
- * @param excludeUserId 编辑场景下排除自身，允许与原工号相同
- * @return true=合法且未重复
+ * @brief 校验姓名格式合法且未被占用（姓名即登录账号）
+ * @param name 待校验的姓名
+ * @param excludeUserId 编辑场景下排除自身，允许与原姓名相同
+ * @return true=格式合法且未与其他未注销账户重名
  */
-bool UserController::validateWorkNo(const QString& workNo, int excludeUserId) {
-    if (workNo.isEmpty()) return false;
-    User existing = m_dao.findUserByWorkNo(workNo);
-    if (existing.userId > 0 && existing.userId != excludeUserId) return false;
-    return true;
+bool UserController::validateRealName(const QString& name, int excludeUserId) {
+    if (!common::isValidName(name.trimmed())) return false;
+    return !isNameExists(name, excludeUserId);
 }
 
 /**

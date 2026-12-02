@@ -28,6 +28,7 @@ public:
     // 按记录ID查询借用详情
     QJsonObject findById(int recordId);
     // 多条件分页查询借用记录
+    // 入参：status 状态过滤，支持逗号分隔多状态（如"borrowing,overdue"），为空不过滤
     QJsonObject findAll(int userId, int toolId, const QString& status,
                         const QString& startDate, const QString& endDate,
                         int page, int pageSize);
@@ -51,6 +52,16 @@ public:
     // 入参：userId用户ID, limit返回条数上限
     // 返回：QList<BorrowRecord> 该用户的借用流水（按借用时间倒序）
     QList<BorrowRecord> findBorrowsByUser(int userId, int limit);
+    // 按用途查询借用记录（工具报损查询页用）
+    // 入参：purpose用途取值（borrow/quality/damage）, limit返回条数上限
+    // 返回：匹配用途的借用流水（按借用时间倒序）
+    QList<BorrowRecord> findBorrowsByPurpose(const QString& purpose, int limit);
+    /**
+     * @brief 判断用户是否仍有未归还工具（借用中/已逾期；出库 checked_out 不计）
+     * @param userId 用户ID
+     * @return true=存在未归还的借用记录
+     */
+    bool        hasActiveBorrowsByUser(int userId);
     // 通过借用记录ID查询关联工具信息（tool_id和tool_code）
     QJsonObject findToolInfoByRecordId(int recordId);
     // 写入一条操作日志，返回log_id（失败返回-1）
@@ -65,7 +76,7 @@ public:
     QJsonObject findCheckinLogs(int page, int pageSize);
     // 台账统计（LedgerStatsPage数据源）
     // 返回：QJsonObject含totalBorrows/totalReturns/currentBorrowed/overdueCount/activeUsers
-    //      + categoryStats（按品类件数）+ departmentStats（按部门）
+    //      + categoryStats（按品类件数）
     QJsonObject getLedgerStats();
 
     static BorrowRecord borrowFromQuery(const QSqlQuery& q);

@@ -16,13 +16,12 @@ namespace db {
 namespace {
 /**
  * @brief 把机组查询结果的一行组装成结果对象
- * @param row 输出对象，写入机组、部门、负责人与工具数量字段
+ * @param row 输出对象，写入机组、归属文本、负责人与工具数量字段
  * @param q 已定位到当前行的查询对象
  */
 void fillMachineGroupJson(QJsonObject& row, const QSqlQuery& q) {
     row["groupId"]     = q.value("group_id").toInt();
     row["groupName"]   = q.value("group_name").toString();
-    row["deptId"]      = q.value("dept_id").toInt();
     row["deptName"]    = q.value("dept_name").toString();
     row["leaderName"]  = q.value("leader_name").toString();
     row["leaderPhone"] = q.value("leader_phone").toString();
@@ -85,16 +84,15 @@ QJsonObject ToolDAO::getToolStats(int machineGroupId) {
 }
 
 /**
- * @brief 查询工程全部机组列表（含关联部门与工具计数）
+ * @brief 查询工程全部机组列表（含归属文本与工具计数）
  * @return 机组信息对象列表
  */
 QList<QJsonObject> ToolDAO::allMachineGroups() {
     QList<QJsonObject> list;
     QSqlQuery q = query(
-        "SELECT mg.*, d.dept_name, "
+        "SELECT mg.*, "
         "(SELECT COUNT(*) FROM tool_info ti WHERE ti.machine_group_id = mg.group_id) AS tool_count "
         "FROM machine_group mg "
-        "LEFT JOIN sys_department d ON mg.dept_id = d.dept_id "
         "ORDER BY mg.group_id"
     );
     while (q.next()) {
@@ -107,17 +105,16 @@ QList<QJsonObject> ToolDAO::allMachineGroups() {
 }
 
 /**
- * @brief 查询单个机组详情（含关联部门与工具计数）
+ * @brief 查询单个机组详情（含归属文本与工具计数）
  * @param groupId 机组ID
  * @return 机组信息对象
  */
 QJsonObject ToolDAO::getMachineGroupById(int groupId) {
     QJsonObject obj;
     QSqlQuery q = query(
-        "SELECT mg.*, d.dept_name, "
+        "SELECT mg.*, "
         "(SELECT COUNT(*) FROM tool_info ti WHERE ti.machine_group_id = mg.group_id) AS tool_count "
         "FROM machine_group mg "
-        "LEFT JOIN sys_department d ON mg.dept_id = d.dept_id "
         "WHERE mg.group_id = ?", {groupId}
     );
     if (q.next()) {

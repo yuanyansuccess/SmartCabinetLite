@@ -153,7 +153,7 @@ void TopBar::setupUI() {
     m_clockLabel->setAlignment(Qt::AlignCenter);
     rightLayout->addWidget(m_clockLabel);
 
-    // 用户信息区：头像 + 名字/部门双行，自然衔接无需分隔点
+    // 用户信息区：头像 + 姓名，自然衔接无需分隔点
     QHBoxLayout* userLayout = new QHBoxLayout();
     userLayout->setSpacing(10);
 
@@ -168,24 +168,10 @@ void TopBar::setupUI() {
         "border-radius:18px;");
     userLayout->addWidget(m_userAvatar);
 
-    // 用户名+部门双行，紧凑布局
-    QWidget* userTextWidget = new QWidget();
-    userTextWidget->setStyleSheet("background:transparent;");
-    QVBoxLayout* userTextLayout = new QVBoxLayout(userTextWidget);
-    userTextLayout->setContentsMargins(0, 0, 0, 0);
-    userTextLayout->setSpacing(1);
-
     m_userNameLabel = new QLabel(QStringLiteral("未登录"));
     m_userNameLabel->setStyleSheet(
         "color:#1a1a2e; " + StyleHelper::fontSize(StyleHelper::Token::FontLabel) + " font-weight:600; background:transparent;");
-
-    m_userDeptLabel = new QLabel();
-    m_userDeptLabel->setStyleSheet(
-        "color:#8a8a8a; " + StyleHelper::fontSize(StyleHelper::Token::FontCaption) + " background:transparent;");
-
-    userTextLayout->addWidget(m_userNameLabel);
-    userTextLayout->addWidget(m_userDeptLabel);
-    userLayout->addWidget(userTextWidget);
+    userLayout->addWidget(m_userNameLabel);
 
     rightLayout->addLayout(userLayout);
 
@@ -261,14 +247,6 @@ void TopBar::setUserName(const QString& name) {
     } else {
         m_userAvatar->setText("?");
     }
-}
-
-/**
- * @brief
- * @param dept 部门名称
- */
-void TopBar::setDepartment(const QString& dept) {
-    m_userDeptLabel->setText(dept);
 }
 
 /**

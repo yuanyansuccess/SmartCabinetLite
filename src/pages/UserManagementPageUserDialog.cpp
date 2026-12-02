@@ -18,7 +18,6 @@
 #include "utils/LayoutHelper.h"
 #include "controller/UserController.h"
 #include "db/UserDAO.h"        // 用户实体查询（读取操作）
-#include "db/DepartmentDAO.h"  // 部门下拉数据源（部门ID + 名称）
 #include "services/AuthService.h"
 #include "services/SettingService.h"
 #include "services/FaceRecognitionService.h"  // 人脸录入/清除
@@ -34,7 +33,7 @@
 #include <QTimer>  // 人脸录入成功延迟关闭
 #include <functional>  // std::function
 #include "common/Constants.h"
-#include "common/UserInputValidator.h"  // 工号与密码校验规则及提示文案
+#include "common/UserInputValidator.h"  // 姓名与密码校验规则及提示文案
 
 /**
  * @brief 两处共用同一套表单，避免维护两份布局。 标题与主按钮文案由 onAddUser / onEditUser 在打开前按场景设置， 用户表单对话框（新增与编辑共用同一实例）
@@ -55,13 +54,7 @@ void UserManagementPage::createUserDialog() {
         "QLineEdit{padding:10px 14px;border:2px solid #e0e0e0;border-radius:10px;"
         "" + StyleHelper::fontSize(StyleHelper::Token::FontLabel) + ";background:#fff;color:#333;min-height:44px;}"
         "QLineEdit:focus{border-color:#4da3ff;}"
-        // 编辑态姓名/工号只读：灰底明示不可改，避免误以为输入框失效
         "QLineEdit:disabled{border-color:#e0e0e0;background:#f5f5f5;color:#666;}";
-    QString comboStyle =
-        "QComboBox{padding:10px 14px;border:2px solid #e0e0e0;border-radius:10px;"
-        "" + StyleHelper::fontSize(StyleHelper::Token::FontLabel) + ";background:#fff;color:#333;min-height:44px;min-width:200px;}"
-        "QComboBox:focus{border-color:#4da3ff;}QComboBox::drop-down{border:none;width:30px;}"
-        "QComboBox:disabled{border-color:#e0e0e0;background:#f5f5f5;color:#666;}";
 
     m_dlgRealName = new QLineEdit();
     m_dlgRealName->setPlaceholderText(QStringLiteral("点击输入中文姓名"));
@@ -72,19 +65,7 @@ void UserManagementPage::createUserDialog() {
     m_dlgRealName->setCursor(Qt::PointingHandCursor);
     m_dlgRealName->installEventFilter(this);
 
-    m_dlgWorkNo = new QLineEdit();
-    // 新建账户工号为6-12位纯数字，点击弹出数字键盘输入
-    m_dlgWorkNo->setPlaceholderText(QStringLiteral("6-12位数字"));
-    m_dlgWorkNo->setReadOnly(true);
-    m_dlgWorkNo->setCursor(Qt::PointingHandCursor);
-    m_dlgWorkNo->setStyleSheet(inputStyle);
-    m_dlgWorkNo->installEventFilter(this);
-
-    m_dlgDept = new QComboBox();
-    m_dlgDept->setEditable(true);
-    m_dlgDept->setStyleSheet(comboStyle);
-
-    // 角色按钮组（3选1）- 固定宽度不Expanding撑满整行
+    // 角色按钮组（2选1）- 固定宽度不Expanding撑满整行
     {
         auto makeRoleBtn = [&](const QString& text, int mode) -> QPushButton* {
             auto* btn = new QPushButton(text);
@@ -103,7 +84,6 @@ void UserManagementPage::createUserDialog() {
         };
         m_dlgRoleBtn1 = makeRoleBtn(QStringLiteral("普通用户"), 0);
         m_dlgRoleBtn2 = makeRoleBtn(QStringLiteral("管理员"), 1);
-        m_dlgRoleBtn3 = makeRoleBtn(QStringLiteral("管理+用户"), 2);
     }
     // 初始密码区域
     m_dlgPasswordFrame = new QFrame();
@@ -152,14 +132,6 @@ void UserManagementPage::createUserDialog() {
         if (m_numKeypad) m_numKeypad->hide();
     });
 
-    // 加载部门
-    loadDepartments();
-    m_dlgDept->clear();
-    // 下拉项同时携带部门ID，提交时按ID落库，避免只存名称导致dept_id为空
-    db::DepartmentDAO deptDao;
-    for (const auto& dept : deptDao.allDepartments())
-        m_dlgDept->addItem(dept.deptName, dept.deptId);
-
     // 表单标签样式
     auto makeLabel = [](const QString& text) -> QLabel* {
         auto* lbl = new QLabel(text);
@@ -180,8 +152,6 @@ void UserManagementPage::createUserDialog() {
     };
 
     addFormRow(makeLabel(QStringLiteral("姓名")), m_dlgRealName);
-    addFormRow(makeLabel(QStringLiteral("工号")), m_dlgWorkNo);
-    addFormRow(makeLabel(QStringLiteral("部门")), m_dlgDept);
 
     // 角色按钮组
     {
@@ -192,7 +162,6 @@ void UserManagementPage::createUserDialog() {
         roleBtnLayout->setSpacing(12);
         roleBtnLayout->addWidget(m_dlgRoleBtn1);
         roleBtnLayout->addWidget(m_dlgRoleBtn2);
-        roleBtnLayout->addWidget(m_dlgRoleBtn3);
         updateRoleBtnStyles();
         addFormRow(makeLabel(QStringLiteral("角色")), roleBtnGroup);
     }
@@ -285,14 +254,9 @@ void UserManagementPage::onAddUser() {
     createUserDialog();  // 独立初始化，不弹窗
     m_userDialog->setDialogTitle(QStringLiteral("新增用户"));
     m_dlgSaveBtn->setText(QStringLiteral("确认新增"));
-    m_dlgRealName->clear(); m_dlgWorkNo->clear(); m_dlgPassword->clear();
+    m_dlgRealName->clear(); m_dlgPassword->clear();
     m_dlgRoleMode = 0; updateRoleBtnStyles();
-    m_dlgDept->setCurrentIndex(0);
-    // 新增时姓名/工号/部门均可录入（编辑态被置灰，此处必须恢复）
     m_dlgRealName->setEnabled(true);
-    m_dlgWorkNo->setEnabled(true);
-    m_dlgWorkNo->setCursor(Qt::PointingHandCursor);  // 新增态工号可录入，手型明示可点
-    m_dlgDept->setEnabled(true);
     // 新增用户不输入口令：系统统一使用初始密码，口令相关行均隐藏
     if (m_dlgPasswordRow) m_dlgPasswordRow->setVisible(false);
     if (m_dlgResetPwdBtn) m_dlgResetPwdBtn->setVisible(false);
@@ -324,27 +288,10 @@ void UserManagementPage::onEditUser(int userId) {
     createUserDialog();
     m_userDialog->setDialogTitle(QStringLiteral("编辑用户"));
     m_dlgSaveBtn->setText(QStringLiteral("保存修改"));
-    // 刷新部门列表(防止DB新增部门后弹窗列表过期)
-    loadDepartments();
-    m_dlgDept->clear();
-    // 下拉项同时携带部门ID，提交时按ID落库，避免只存名称导致dept_id为空
-    db::DepartmentDAO deptDao;
-    for (const auto& dept : deptDao.allDepartments())
-        m_dlgDept->addItem(dept.deptName, dept.deptId);
     m_dlgRealName->setText(u.realName);
-    m_dlgWorkNo->setText(u.workNo);
-    // 编辑态姓名/工号/部门不允许改动：这三项是人员档案的固定标识，
-    // 管理员只能调整角色与口令，避免误改后与借用记录、人脸档案对不上
-    m_dlgRealName->setEnabled(false);
-    m_dlgWorkNo->setEnabled(false);
-    m_dlgWorkNo->setCursor(Qt::ArrowCursor);  // 编辑态工号禁止编辑，箭头光标明示不可点
-    m_dlgDept->setEnabled(false);
-    // 优先按部门ID定位，历史数据找不到时退回按名称匹配
-    const int deptIdx = m_dlgDept->findData(u.deptId);
-    if (deptIdx >= 0) m_dlgDept->setCurrentIndex(deptIdx);
-    else              m_dlgDept->setCurrentText(u.department);
-    // 三种角色：普通用户(0)/管理员(1)/管理用户(2)
-    m_dlgRoleMode = (u.role == SC::ROLE_ADMIN) ? 1 : (u.role == SC::ROLE_MANAGER ? 2 : 0);
+    m_dlgRealName->setEnabled(true);
+    // 两种角色：普通用户(0)/管理员(1)
+    m_dlgRoleMode = (u.role == SC::ROLE_ADMIN) ? 1 : 0;
     updateRoleBtnStyles();
     m_dlgPassword->setText(QString());
     // 编辑态不显示口令输入：柜机屏幕处于公共区域，敏感信息不上屏；
@@ -369,58 +316,32 @@ void UserManagementPage::onEditUser(int userId) {
  */
 void UserManagementPage::onSubmitUser() {
     QString realName = m_dlgRealName->text().trimmed();
-    QString workNo = m_dlgWorkNo->text().trimmed();
-    QString password = m_dlgPassword->text();
-    QString dept = m_dlgDept->currentText().trimmed();
-    // 部门必须来自部门表：按名称精确定位下拉项并取出部门ID
-    const int deptIdx = m_dlgDept->findText(dept, Qt::MatchExactly);
-    const int deptId = (deptIdx >= 0) ? m_dlgDept->itemData(deptIdx).toInt() : 0;
-    // 角色从按钮组获取：0=普通用户 1=管理员 2=管理用户
-    QString role = SC::ROLE_USER;
-    if (m_dlgRoleMode == 1)      role = SC::ROLE_ADMIN;
-    else if (m_dlgRoleMode == 2) role = SC::ROLE_MANAGER;
+    // 角色从按钮组获取：0=普通用户 1=管理员
+    QString role = (m_dlgRoleMode == 1) ? SC::ROLE_ADMIN : SC::ROLE_USER;
 
-    if (realName.isEmpty() || workNo.isEmpty()) {
-        MessageDialog::showError(this, QStringLiteral("提示"), QStringLiteral("请填写姓名和工号"));
+    if (realName.isEmpty()) {
+        MessageDialog::showError(this, QStringLiteral("提示"), QStringLiteral("请填写姓名"));
         return;
     }
-    // 工号格式校验（仅新增时）：新建账户为6-12位纯数字，与本控制器 createUser 共用同一规则
-    if (m_editUserId == 0 && !common::isValidNewWorkNo(workNo)) {
-        MessageDialog::showError(this, QStringLiteral("提示"), common::newWorkNoInvalidText());
-        return;
-    }
-    // 部门为必填且必须是部门表中存在的部门，保证 dept_id 能正确关联
-    if (dept.isEmpty()) {
-        MessageDialog::showError(this, QStringLiteral("提示"), QStringLiteral("请选择部门"));
-        return;
-    }
-    if (deptId <= 0) {
-        MessageDialog::showError(this, QStringLiteral("提示"),
-                                 QStringLiteral("部门「%1」不存在，请从下拉列表中选择").arg(dept));
-        return;
-    }
-    if (m_editUserId != 0 && !password.isEmpty() && password.length() < SC::PASSWORD_MIN_LENGTH) {
-        MessageDialog::showError(this, QStringLiteral("提示"), common::passwordTooShortText());
-        return;
-    }
-    if (m_editUserId != 0 && !password.isEmpty() && password.length() > SC::PASSWORD_MAX_LENGTH) {
-        MessageDialog::showError(this, QStringLiteral("提示"), common::passwordTooLongText());
+    if (!common::isValidName(realName)) {
+        MessageDialog::showError(this, QStringLiteral("提示"), common::nameInvalidText());
         return;
     }
 
   // 通过UserController替代直接调用db/UserDAO
     UserController ctrl;
+    // 姓名不可重复，禁用账户同样占用姓名
+    if (ctrl.isNameExists(realName, m_editUserId)) {
+        MessageDialog::showError(this, QStringLiteral("提示"), QStringLiteral("姓名可能已存在"));
+        return;
+    }
     bool ok = false;
     if (m_editUserId == 0) {
         // 新建用户：口令统一使用系统初始密码，用户首次登录须自行修改
         User newUser;
-        newUser.username = workNo;
+        newUser.username = realName;
         newUser.realName = realName;
-        newUser.workNo = workNo;
-        newUser.deptId = deptId;
-        newUser.department = dept;
         newUser.role = role;
-        newUser.phone = QString();  // 联系方式不在新增表单采集，落空值
         newUser.status = SC::USER_ACTIVE;
         int newId = ctrl.createUser(newUser, SC::DEFAULT_INIT_PASSWORD);
         ok = (newId > 0);
@@ -431,23 +352,19 @@ void UserManagementPage::onSubmitUser() {
                                        QStringLiteral("初始密码 %1").arg(SC::DEFAULT_INIT_PASSWORD));
         } else {
             MessageDialog::showError(this, QStringLiteral("提示"),
-                                     QStringLiteral("新增失败，工号可能已存在"));
+                                     QStringLiteral("新增失败，姓名可能已存在"));
         }
         return;
     }
     // 更新用户：整体更新写库前从库里取一次原记录，
-// 把不在编辑界面展示的字段（电话/邮箱/状态）原样带回，避免被空值覆盖——
-// 状态尤其重要：禁用中的用户编辑保存后不能被意外激活
+// 把不在编辑界面展示的状态字段原样带回，避免被空值覆盖——
+// 禁用中的用户编辑保存后不能被意外激活
     const User original = ctrl.getUserById(m_editUserId);
     User updateUser;
     updateUser.userId = m_editUserId;
+    updateUser.username = realName;
     updateUser.realName = realName;
-    updateUser.workNo = workNo;
-    updateUser.deptId = deptId;
-    updateUser.department = dept;
     updateUser.role = role;
-    updateUser.phone = original.phone;   // 电话不在编辑界面展示，保留原值
-    updateUser.email = original.email;
     updateUser.status = original.status;
     ok = ctrl.updateUser(updateUser);
     if (ok) {
@@ -487,7 +404,7 @@ void UserManagementPage::onResetPwdInDialog() {
 void UserManagementPage::onFaceEnrollInDialog() {
     if (m_editUserId <= 0) return;
     if (m_dlgFaceEnrolled) {
-        onFaceEnrolledClick(m_editUserId, m_dlgRealName->text(), m_dlgWorkNo->text());
+        onFaceEnrolledClick(m_editUserId, m_dlgRealName->text());
     } else {
         onFaceEnroll(m_editUserId);
     }

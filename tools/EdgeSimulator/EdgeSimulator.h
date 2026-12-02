@@ -105,6 +105,16 @@ public:
                                          const QString& message);
 
     /**
+     * @brief 构造一条 light_ack 帧（柜内照明控制结果，由模拟器代答 IO 板）
+     * @param requestId 与灯光请求配对的编号
+     * @param success   true=灯光已开或已关，false=控制失败
+     * @param message   失败原因（success=true 时传空串）
+     * @return 含 type/request_id/result/message 四字段的帧对象，result 为 1 或 0
+     */
+    static QJsonObject buildLightAckFrame(const QString& requestId, bool success,
+                                          const QString& message);
+
+    /**
      * @brief 构造一条 close_ack 帧（IO 板关柜信号，由模拟器代答）
      * @param requestId 最近一次开箱请求编号，可为空（事件型帧不做请求配对）
      * @param success   true=柜门已关到位，false=柜门未关到位

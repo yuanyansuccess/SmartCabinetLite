@@ -23,37 +23,41 @@ public:
     // ═══════════════════════════════════════════════
     QJsonObject  findByUsername(const QString& username);
     QJsonObject  findById(int userId);
-    bool         updateFace(int userId, const QString& faceFeature, const QString& faceImagePath = "");
+    /// 按姓名查询用户（注销账户不参与重名判定）
+    /// @param name 待查询的姓名
+    /// @param excludeUserId 编辑场景排除自身（大于0时生效）
+    /// @return 命中的用户对象；无匹配时返回空对象
+    QJsonObject  findUserByRealName(const QString& name, int excludeUserId = 0);
+    bool         updateFace(int userId, const QString& faceFeature);
     bool         deleteFace(int userId);
     /// 查询所有已录入人脸的用户
     /// @param activeOnly true=仅启用账户（登录匹配用）；false=全部未注销账户（录入查重用，
     ///                   禁用/待激活账户的人脸同样占用一张脸，防止账户重新启用后一张脸挂两户）
     QJsonArray   getAllFaceFeatures(bool activeOnly = true);
-    bool         recordLoginSuccess(int userId, const QString& ip = "");
-    /// 查询库中最大纯数字工号，返回下一个 6 位补零工号
-    QString      generateNextWorkNo();
+    bool         recordLoginSuccess(int userId);
 
     // ═══════════════════════════════════════════════
     // 实体类API（Controller层使用）
     // ═══════════════════════════════════════════════
     User         findUserById(int userId);
-    User         findUserByWorkNo(const QString& workNo);
     QList<User>  findAllUsers(int page = 1, int pageSize = 20, const QString& keyword = "",
-                              const QString& dept = "", const QString& status = "", const QString& role = "");
-    int          countUsers(const QString& keyword = "", const QString& dept = "",
+                              const QString& status = "", const QString& role = "");
+    int          countUsers(const QString& keyword = "",
                             const QString& status = "", const QString& role = "");
     int          insertUser(const User& user);
     bool         updateUser(const User& user);
     bool         updateUserStatus(int userId, const QString& status);
+    /**
+     * @brief 软删除用户：置状态为 deleted 并清空人脸特征，历史记录保留
+     * @param userId 用户ID
+     * @return true=更新到一条未删除的用户记录
+     */
+    bool         deleteUserById(int userId);
     bool         updateFaceFeature(int userId, const QString& feature);
     bool         updateUserPassword(int userId, const QString& hash, const QString& salt);
     bool         setMustChangePwd(int userId, int mustChange);  // 置/清强制改密标志（1=强制，0=不强制）
 
     static User fromQuery(const QSqlQuery& q);
-
-private:
-    /// 解析部门ID：deptId>0 直接采用；否则按部门名称反查 sys_department，查不到返回 0
-    int resolveDeptId(int deptId, const QString& deptName);
 };
 
 } // namespace db

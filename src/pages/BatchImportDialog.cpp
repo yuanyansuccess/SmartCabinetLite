@@ -10,10 +10,10 @@
 #include "utils/StyleHelper.h"
 #include "utils/LayoutHelper.h"
 #include "db/UserDAO.h"
-#include "db/DepartmentDAO.h"  // 校验导入部门是否存在于部门表
 #include "common/DatabaseManager.h"
 #include "common/Constants.h"
 #include "common/DiskSpaceGuard.h"  // 模板下载前磁盘容量保护
+#include "common/UserInputValidator.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -115,11 +115,9 @@ static bool convertXlsxToCsv(const QString& xlsxPath, QString& csvPath)
 }
 #endif
 
-// 模板表头（5列，不含人脸录入）
+// 模板表头（3列，不含人脸录入）
 const QStringList BatchImportDialog::TEMPLATE_HEADERS = {
-    QStringLiteral("工号"),
     QStringLiteral("姓名"),
-    QStringLiteral("部门"),
     QStringLiteral("角色"),
     QStringLiteral("状态")
 };
@@ -316,51 +314,19 @@ bool BatchImportDialog::generateTemplate(const QString& filePath)
     }
     file.write((escapedHeaders.join(",") + "\n").toUtf8());
 
-    // 工号自增：查询DB中已存在的最大数字工号，生成5行递增示例数据
-    // 工号规则：纯数字6位补零（000001~999999），与新建账户6-12位规则衔接
-    // 生成5行示例（008~012 假设当前最大是007），用户可直接修改或删除示例行
-    QStringList exampleDepartments = {
-        QStringLiteral("技术部"), QStringLiteral("维修一组"), QStringLiteral("维修二组"),
-        QStringLiteral("质检部"), QStringLiteral("维修三组")
-    };
+    // 生成5行示例数据：姓名/角色/状态，用户可直接修改或删除示例行
     QStringList exampleNames = {
         QStringLiteral("张三"), QStringLiteral("李四"), QStringLiteral("王五"),
         QStringLiteral("赵六"), QStringLiteral("钱七")
     };
-    int startIdx = 1;  // 默认从1开始（DB无数字工号时）
-    QString nextWorkNo = generateNextWorkNo();
-    if (!nextWorkNo.isEmpty()) {
-        // 解析纯数字工号
-        static QRegularExpression re("^\\d+$");
-        if (re.match(nextWorkNo).hasMatch()) {
-            startIdx = nextWorkNo.toInt();  // generateNextWorkNo已返回最大+1
-        }
-    }
-    // 生成5行递增示例数据
     for (int i = 0; i < 5; ++i) {
-        int num = startIdx + i;
-        if (num > 999999) break;  // 超过6位数停止
-        QString workNo = QStringLiteral("%1").arg(num, 6, 10, QChar('0'));
-        QString name = (i < exampleNames.size()) ? exampleNames[i] : QStringLiteral("用户%1").arg(num);
-        QString dept = (i < exampleDepartments.size()) ? exampleDepartments[i] : QStringLiteral("技术部");
-        file.write((workNo + "," + csvEscape(name) + ","
-            + csvEscape(dept) + ","
+        file.write((csvEscape(exampleNames[i]) + ","
             + csvEscape(QStringLiteral("普通用户")) + ","
             + csvEscape(QStringLiteral("启用")) + "\n").toUtf8());
     }
 
     file.close();
     return true;
-}
-
-/**
- * @brief 查询DB中最大数字工号，返回下一个可用工号（001~999），委托UserDAO执行
- * @return 返回生成的字符串（失败时可能为空串）
- */
-QString BatchImportDialog::generateNextWorkNo() const
-{
-    db::UserDAO userDao;
-    return userDao.generateNextWorkNo();
 }
 
 /**
@@ -426,7 +392,7 @@ void BatchImportDialog::onConfirm()
 
     QString confirmMsg = QStringLiteral("即将导入 %1 条用户数据，确认导入？\n\n"
                                         "导入将自动：\n"
-                                        "  · 以工号作为登录账号\n"
+                                        "  · 以姓名作为登录账号\n"
                                         "  · 默认密码为 %2\n"
                                         "  · 自动创建系统账户")
                              .arg(m_parsedRows.size()).arg(SC::DEFAULT_INIT_PASSWORD);
@@ -439,51 +405,40 @@ void BatchImportDialog::onConfirm()
     int successCount = 0;
     QStringList importErrors;
 
-    // 批量导入前先查询数据库中已存在的工号，用于准确提示
-    QStringList existingWorkNos;
+    // 批量导入前先查询数据库中已存在的姓名，用于准确提示
+    // 禁用账户同样占用姓名；注销账户不占用，口径与 findUserByRealName 一致
+    QStringList existingNames;
     UserController::PageResult allUsers = ctrl.getUserList(1, SC::PAGE_SIZE_UNLIMITED);
     for (const auto& u : allUsers.list) {
-        existingWorkNos.append(u.workNo.trimmed());
-    }
-
-    // 工号格式校验正则（与UserController::validateUsername一致）：6-12位纯数字
-    static QRegularExpression usernameRe("^[0-9]{6,12}$");
-
-    for (const auto& row : m_parsedRows) {
-        QString workNo = row.workNo.trimmed();
-
-        // 1. 校验工号格式（作为username必须符合格式要求）
-        if (!usernameRe.match(workNo).hasMatch()) {
-            importErrors.append(QStringLiteral("第%1行：%2(%3) 工号格式不合法（需6-12位纯数字）")
-                .arg(row.lineNumber).arg(row.realName).arg(workNo));
+        if (u.status == SC::USER_DELETED) {
             continue;
         }
+        existingNames.append(u.realName.trimmed());
+    }
 
-        // 2. 校验工号是否已存在（数据库+同批次）
-        if (existingWorkNos.contains(workNo)) {
-            importErrors.append(QStringLiteral("第%1行：%2(%3) 导入失败（工号已存在）")
-                .arg(row.lineNumber).arg(row.realName).arg(workNo));
+    for (const auto& row : m_parsedRows) {
+        // 姓名不可重复（数据库+同批次）
+        if (existingNames.contains(row.realName)) {
+            importErrors.append(QStringLiteral("第%1行：%2 导入失败（姓名已存在）")
+                .arg(row.lineNumber).arg(row.realName));
             continue;
         }
 
         User newUser;
-        newUser.username   = workNo;
+        newUser.username   = row.realName;
         newUser.realName   = row.realName;
-        newUser.workNo     = workNo;
-        newUser.department = row.department;
         newUser.role       = ROLE_MAP.value(row.role, SC::ROLE_USER);
-        newUser.phone      = QString();  // 联系方式不在批量导入采集，落空值
         newUser.status     = STATUS_MAP.value(row.status, SC::USER_ACTIVE);
 
         int newId = ctrl.createUser(newUser, SC::DEFAULT_INIT_PASSWORD);
         if (newId > 0) {
             successCount++;
-            existingWorkNos.append(workNo);
+            existingNames.append(row.realName);
         } else {
-            // createUser返回-1但前面已校验过格式和重复，说明是数据库层面错误
+            // createUser返回-1但前面已校验过重复，说明是数据库层面错误
             // 诊断日志已在UserController::createUser中打印
-            importErrors.append(QStringLiteral("第%1行：%2(%3) 导入失败（数据库写入异常，请查看日志）")
-                .arg(row.lineNumber).arg(row.realName).arg(workNo));
+            importErrors.append(QStringLiteral("第%1行：%2 导入失败（数据库写入异常，请查看日志）")
+                .arg(row.lineNumber).arg(row.realName));
         }
     }
 
@@ -516,9 +471,9 @@ void BatchImportDialog::onConfirm()
             if (importErrors.size() > 8)
                 errorMsg += QStringLiteral("  ... 还有 %1 条错误\n").arg(importErrors.size() - 8);
         } else {
-            errorMsg = QStringLiteral("所有数据导入失败，请检查工号是否重复或数据格式是否正确");
+            errorMsg = QStringLiteral("所有数据导入失败，请检查姓名是否重复或数据格式是否正确");
         }
-        errorMsg += QStringLiteral("\n提示：请确认工号未被占用，角色填写\"管理员\"或\"普通用户\"");
+        errorMsg += QStringLiteral("\n提示：请确认姓名未被占用，角色填写\"管理员\"或\"普通用户\"");
         MessageDialog::showError(this, QStringLiteral("导入失败"), errorMsg);
     }
 }
@@ -561,19 +516,11 @@ bool BatchImportDialog::validateHeaders(const QStringList& headers)
  */
 QString BatchImportDialog::validateRow(const ImportRow& row)
 {
-    if (row.workNo.isEmpty()) {
-        return QStringLiteral("第%1行：工号不能为空").arg(row.lineNumber);
-    }
     if (row.realName.isEmpty()) {
         return QStringLiteral("第%1行：姓名不能为空").arg(row.lineNumber);
     }
-    if (row.department.isEmpty()) {
-        return QStringLiteral("第%1行：部门不能为空").arg(row.lineNumber);
-    }
-    // 部门必须存在于部门表，否则导入后无法关联 dept_id
-    if (!m_validDepartments.isEmpty() && !m_validDepartments.contains(row.department)) {
-        return QStringLiteral("第%1行：部门\"%2\"不存在，请填写：%3")
-            .arg(row.lineNumber).arg(row.department).arg(m_validDepartments.join("、"));
+    if (!common::isValidName(row.realName.trimmed())) {
+        return QStringLiteral("第%1行：%2").arg(row.lineNumber).arg(common::nameInvalidText());
     }
     if (!ROLE_MAP.contains(row.role)) {
         return QStringLiteral("第%1行：角色\"%2\"不合法，请填写\"管理员\"或\"普通用户\"")
@@ -595,8 +542,6 @@ ImportResult BatchImportDialog::parseExcel(const QString& filePath)
 {
     ImportResult result;
     m_parsedRows.clear();
-    // 一次性读取部门表，供逐行校验部门名称使用
-    m_validDepartments = db::DepartmentDAO().allNames();
 
     QFileInfo fi(filePath);
     QString suffix = fi.suffix().toLower();
@@ -689,11 +634,9 @@ ImportResult BatchImportDialog::parseExcel(const QString& filePath)
 
         ImportRow row;
         row.lineNumber = lineIdx + 1;
-        row.workNo     = fields.value(colIndex.value(QStringLiteral("工号"), 0)).trimmed();
-        row.realName   = fields.value(colIndex.value(QStringLiteral("姓名"), 1)).trimmed();
-        row.department = fields.value(colIndex.value(QStringLiteral("部门"), 2)).trimmed();
-        row.role       = fields.value(colIndex.value(QStringLiteral("角色"), 3)).trimmed();
-        row.status     = fields.value(colIndex.value(QStringLiteral("状态"), 4), "启用").trimmed();
+        row.realName   = fields.value(colIndex.value(QStringLiteral("姓名"), 0)).trimmed();
+        row.role       = fields.value(colIndex.value(QStringLiteral("角色"), 1)).trimmed();
+        row.status     = fields.value(colIndex.value(QStringLiteral("状态"), 2), "启用").trimmed();
 
         QString err = validateRow(row);
         if (!err.isEmpty()) {

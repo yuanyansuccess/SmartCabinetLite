@@ -10,12 +10,12 @@
 #include "CabinetSessionDialog.h"
 #include "utils/StyleHelper.h"
 #include "utils/LayoutHelper.h"
-#include "db/TaskTypeDAO.h"
 #include "db/ToolDAO.h"
 #include "db/RecordDAO.h"
 #include "common/AppConfig.h"
 #include "common/PositionFormatter.h"
 #include "common/Constants.h"
+#include "common/StatusValues.h"       // 借出工具用途打标（borrow/quality/damage）
 #include "common/StatusDisplay.h"
 #include "services/BorrowService.h"
 #include "services/ReturnService.h"
@@ -35,6 +35,7 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QComboBox>
 #include <QScrollArea>
 #include <QFrame>
 #include <QApplication>
@@ -65,7 +66,6 @@ CabinetSessionDialog::CabinetSessionDialog(const QJsonObject& user, QWidget* par
     QString topName = m_user["realName"].toString();
     if (topName.isEmpty()) topName = m_user["name"].toString();
     topBar->setUserName(topName);
-    topBar->setDepartment(m_user["department"].toString());
     topBar->setVersionText(AppConfig::instance().appVersion());
     outer->insertWidget(0, topBar);
     // 主页=放弃本次会话回功能主页；注销=结束会话并通知主窗口注销回登录页
@@ -81,7 +81,6 @@ CabinetSessionDialog::CabinetSessionDialog(const QJsonObject& user, QWidget* par
         manual.exec();
     });
 
-    loadMyTaskTools();  // 先读本机组任务类型在库工具（开柜页面板数据）
     buildOpenPage();
     buildResultPage();
 }
@@ -206,67 +205,6 @@ void CabinetSessionDialog::buildOpenPage()
     readyLay->addWidget(welcomeLabel);
     readyLay->addSpacing(6);
 
-    // "我的任务工具"面板标题行
-    QHBoxLayout* ptRow = new QHBoxLayout();
-    ptRow->setSpacing(10);
-    QWidget* bar = new QWidget();
-    bar->setFixedSize(5, 22);
-    bar->setStyleSheet("background:#4da3ff; border-radius:3px;");
-    QLabel* ptLabel = new QLabel(QStringLiteral("我的任务工具"));
-    ptLabel->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontHeading) + " font-weight: 700; color: %1; background: transparent;")
-                               .arg(StyleHelper::textColor()));
-    QLabel* ptSub = new QLabel(QStringLiteral("按任务类型查看 · 仅供拿取时参考"));
-    ptSub->setStyleSheet("" + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " color: #8a94a6; background: transparent;");
-    m_stockCountLabel = new QLabel(QString());
-    m_stockCountLabel->setStyleSheet(
-        "" + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " color: #52c41a; font-weight: 600; background: #f6ffed;"
-        "border: 1px solid #b7eb8f; padding: 3px 12px; border-radius: 999px;");
-    ptRow->addWidget(bar);
-    ptRow->addWidget(ptLabel);
-    ptRow->addWidget(ptSub);
-    ptRow->addStretch();
-    ptRow->addWidget(m_stockCountLabel);
-    readyLay->addLayout(ptRow);
-
-    // 任务类型页签行（横排胶囊，超出宽度可横向拖动）
-    QScrollArea* tabScroll = new QScrollArea();
-    tabScroll->setFixedHeight(64);
-    tabScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    tabScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    tabScroll->setWidgetResizable(true);
-    tabScroll->setStyleSheet("QScrollArea { background: transparent; border: none; }");
-    QWidget* tabHost = new QWidget();
-    tabHost->setStyleSheet("background: transparent;");
-    QHBoxLayout* tabLay = new QHBoxLayout(tabHost);
-    tabLay->setContentsMargins(0, 0, 0, 0);
-    tabLay->setSpacing(10);
-    for (int i = 0; i < m_myTypes.size(); ++i) {
-        QPushButton* tb = new QPushButton(
-            QStringLiteral("%1  %2").arg(m_myTypes.at(i).typeName).arg(m_myTypes.at(i).tools.size()));
-        tb->setCheckable(true);
-        tb->setChecked(i == 0);
-        tb->setCursor(Qt::PointingHandCursor);
-        tb->setStyleSheet(
-            "QPushButton { background: #ffffff; border: 2px solid #e6e9f0; border-radius: 999px;"
-            "  min-height: 50px; padding: 0 24px; font-size: 17px; color: #4a5568; }"
-            "QPushButton:checked { background: #4da3ff; border-color: #4da3ff;"
-            "  color: white; font-weight: 700; }");
-        connect(tb, &QPushButton::clicked, this, [this, i]() { selectTypeTab(i); });
-        tabLay->addWidget(tb);
-        m_typeTabBtns.append(tb);
-    }
-    tabLay->addStretch();
-    tabScroll->setWidget(tabHost);
-    FlowDialogs::enableTouchScroll(tabScroll);
-    readyLay->addWidget(tabScroll);
-
-    // 工具卡片滚动区（三列网格，垂直滚动，触屏拖动）
-    m_toolsScroll = new QScrollArea();
-    m_toolsScroll->setWidgetResizable(true);
-    m_toolsScroll->setStyleSheet("QScrollArea { background: transparent; border: none; }");
-    FlowDialogs::enableTouchScroll(m_toolsScroll);
-    readyLay->addWidget(m_toolsScroll, 1);
-    rebuildToolCards();
 
     // 底部：关闭智能柜按钮
     m_closeBtn = new QPushButton(QStringLiteral("关 闭 智 能 柜"));
@@ -291,115 +229,6 @@ void CabinetSessionDialog::buildOpenPage()
     m_openReady->hide();
 
     m_stack->addWidget(page);
-}
-
-// 读库：本机组全部启用任务类型及各自在库工具（位置维度）
-void CabinetSessionDialog::loadMyTaskTools()
-{
-    m_myTypes.clear();
-    db::TaskTypeDAO ttDao;
-    const int machineGroupId = AppConfig::instance().localMachineGroupId();
-    const QJsonArray types = ttDao.findAllActive();
-    for (const auto& v : types) {
-        const QJsonObject t = v.toObject();
-        MyTypeTools mt;
-        mt.typeId = t["typeId"].toInt();
-        mt.typeName = t["typeName"].toString();
-        const QJsonArray tools = ttDao.findInStockToolsByType(mt.typeId, machineGroupId);
-        for (const auto& tv : tools) {
-            const QJsonObject o = tv.toObject();
-            ToolRow row;
-            row.name = o["toolName"].toString();
-            row.code = o["toolCode"].toString();
-            row.pos = common::formatPosition(o["cabinetName"].toString(),
-                                             o["layer"].toString(), o["position"].toString());
-            mt.tools.append(row);
-        }
-        m_myTypes.append(mt);
-    }
-}
-
-/**
- * @brief 切换当前任务类型页签并重建工具卡片
- * @param idx 目标页签下标，越界时忽略
- */
-void CabinetSessionDialog::selectTypeTab(int idx)
-{
-    if (idx < 0 || idx >= m_myTypes.size()) return;
-    m_curTypeIdx = idx;
-    for (int i = 0; i < m_typeTabBtns.size(); ++i)
-        m_typeTabBtns.at(i)->setChecked(i == idx);
-    rebuildToolCards();
-}
-
-/**
- * @brief 按当前任务类型重建三列工具卡片网格，并刷新在库件数
- */
-void CabinetSessionDialog::rebuildToolCards()
-{
-    if (!m_toolsScroll) return;
-    QWidget* host = new QWidget();
-    host->setStyleSheet("background: transparent;");
-    QGridLayout* grid = new QGridLayout(host);
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setSpacing(12);
-
-    if (m_myTypes.isEmpty()) {
-        QLabel* hint = new QLabel(QStringLiteral("暂无任务类型工具"));
-        hint->setAlignment(Qt::AlignCenter);
-        hint->setStyleSheet("" + StyleHelper::fontSize(StyleHelper::Token::FontTitle) + " color: #b0b8c6; background: transparent; padding: 40px;");
-        grid->addWidget(hint, 0, 0, 1, 3);
-        m_stockCountLabel->setText(QStringLiteral("在库 0 件"));
-    } else {
-        const MyTypeTools cur = m_myTypes.at(m_curTypeIdx);
-        m_stockCountLabel->setText(QStringLiteral("在库 %1 件").arg(cur.tools.size()));
-        if (cur.tools.isEmpty()) {
-            QLabel* hint = new QLabel(QStringLiteral("该任务类型下暂无在库工具"));
-            hint->setAlignment(Qt::AlignCenter);
-            hint->setStyleSheet("" + StyleHelper::fontSize(StyleHelper::Token::FontTitle) + " color: #b0b8c6; background: transparent; padding: 40px;");
-            grid->addWidget(hint, 0, 0, 1, 3);
-        } else {
-            for (int i = 0; i < cur.tools.size(); ++i)
-                grid->addWidget(makeToolCard(cur.tools.at(i)), i / 3, i % 3);
-        }
-    }
-    grid->setRowStretch(grid->rowCount(), 1);
-    m_toolsScroll->setWidget(host);   // QScrollArea自动销毁旧内容
-}
-
-/**
- * @brief 构建单个只读工具卡片
- * @param row 工具行数据，含名称、编号、货位
- * @return 新建的卡片控件，由调用方加入布局
- */
-QWidget* CabinetSessionDialog::makeToolCard(const ToolRow& row)
-{
-    QWidget* card = new QWidget();
-    card->setStyleSheet(
-        "QWidget { background: #ffffff; border: 1px solid #eceff4; border-radius: 14px; }");
-    card->setMinimumHeight(96);
-    QVBoxLayout* v = new QVBoxLayout(card);
-    v->setContentsMargins(16, 12, 16, 12);
-    v->setSpacing(6);
-    QLabel* name = new QLabel(row.name);
-    name->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontTitle) + " font-weight: 700; color: %1;"
-                                "background: transparent; border: none;")
-                            .arg(StyleHelper::textColor()));
-    QLabel* code = new QLabel(QStringLiteral("编号 %1").arg(row.code));
-    code->setStyleSheet("" + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " color: #8a94a6; background: transparent; border: none;");
-    QLabel* pos = new QLabel(row.pos);
-    pos->setAlignment(Qt::AlignCenter);
-    pos->setFixedWidth(110);
-    pos->setStyleSheet("" + StyleHelper::fontSize(StyleHelper::Token::FontLabel) + " font-weight: 700; color: #2e7bd6; background: #e8f3ff;"
-                       "border: none; border-radius: 6px; padding: 2px 0;");
-    QHBoxLayout* r2 = new QHBoxLayout();
-    r2->setSpacing(8);
-    r2->addWidget(code);
-    r2->addStretch();
-    r2->addWidget(pos);
-    v->addWidget(name);
-    v->addLayout(r2);
-    return card;
 }
 
 // ─────────────────────────── 页面1：关柜清单页 ───────────────────────────
@@ -823,6 +652,14 @@ void CabinetSessionDialog::applyResult()
         if (b.status == SC::RECORD_BORROWING || b.status == SC::RECORD_OVERDUE)
             borrowingByCode[b.toolCode] = b;
 
+    // 重开柜整理会重新比对并重建借出清单：先按工具编号留存用户已打的用途标记，
+    // 重建时恢复到对应工具，避免用户被迫重复选择
+    QHash<QString, QString> keptPurpose;
+    for (const BorrowItem& old : m_borrowItems) {
+        if (old.purpose != SC::PURPOSE_BORROW)
+            keptPurpose.insert(old.toolCode, old.purpose);
+    }
+
     m_borrowItems.clear();
     m_returnItems.clear();
     m_misplacedItems.clear();
@@ -840,6 +677,8 @@ void CabinetSessionDialog::applyResult()
             bi.toolCode  = st.toolCode;
             bi.toolName  = st.toolName;
             bi.position  = d.position;
+            if (keptPurpose.contains(bi.toolCode))
+                bi.purpose = keptPurpose.value(bi.toolCode);
             m_borrowItems.append(bi);
             break;
         }
@@ -957,7 +796,41 @@ void CabinetSessionDialog::fillResultUI()
     m_returnBlock->setVisible(!returned.isEmpty());
     m_alertBlock->setVisible(!alerts.isEmpty());
     m_noChangeLabel->setVisible(!hasChange);
-    addRows(m_borrowListLayout, borrowed);
+
+    // 借出区每行带用途下拉：用户对本次借出工具逐件打标，确认关闭时随借用记录落库
+    for (int idx = 0; idx < m_borrowItems.size(); ++idx) {
+        const BorrowItem& item = m_borrowItems.at(idx);
+        QWidget* row = new QWidget();
+        QHBoxLayout* rowLay = new QHBoxLayout(row);
+        rowLay->setContentsMargins(0, 0, 0, 0);
+        rowLay->setSpacing(16);
+
+        QLabel* toolLabel = new QLabel(QStringLiteral("· %1（%2）").arg(item.toolName, item.position));
+        toolLabel->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontTitle) + " color: %1;")
+                                     .arg(StyleHelper::textColor()));
+        rowLay->addWidget(toolLabel, 1);
+
+        QLabel* purposeHint = new QLabel(QStringLiteral("用途"));
+        purposeHint->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " color: %1;")
+                                       .arg(StyleHelper::textSecondary()));
+        rowLay->addWidget(purposeHint);
+
+        QComboBox* purposeCombo = new QComboBox();
+        purposeCombo->addItem(QStringLiteral("借用"), SC::PURPOSE_BORROW);
+        purposeCombo->addItem(QStringLiteral("质检"), SC::PURPOSE_QUALITY);
+        purposeCombo->addItem(QStringLiteral("报损"), SC::PURPOSE_DAMAGE);
+        purposeCombo->setMinimumSize(160, 48);
+        purposeCombo->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontBody) + ";"));
+        const int savedIdx = purposeCombo->findData(item.purpose);
+        if (savedIdx >= 0) purposeCombo->setCurrentIndex(savedIdx);
+        connect(purposeCombo, &QComboBox::currentIndexChanged, this,
+                [this, idx, purposeCombo](int) {
+                    if (idx >= 0 && idx < m_borrowItems.size())
+                        m_borrowItems[idx].purpose = purposeCombo->currentData().toString();
+                });
+        rowLay->addWidget(purposeCombo);
+        m_borrowListLayout->addWidget(row);
+    }
     addRows(m_returnListLayout, returned);
     addRows(m_alertListLayout, alerts);
 
@@ -1013,7 +886,7 @@ void CabinetSessionDialog::onConfirmCloseClicked()
             ++borrowSeq;
             BorrowService::Result r = bs.borrowTool(
                 m_userId, it.toolId, it.mappingId, 1,
-                QStringLiteral("自助借用"), returnTime, itemFlowNo, m_machineGroupId);
+                QStringLiteral("自助借用"), returnTime, itemFlowNo, m_machineGroupId, it.purpose);
             if (r.success) {
                 db::RecordDAO().insertOperationLog(
                     m_userId, common::operationTypeToString(common::OperationType::Borrow), "tool", it.toolCode,

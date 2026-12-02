@@ -351,6 +351,43 @@ QString EdgeService::requestOpen()
 }
 
 /**
+ * @brief 发起一次柜内灯光控制请求（灯光控制帧；一键清理不开柜门，先开灯照亮柜内）
+ * @param turnOn true=开灯，false=关灯
+ * @return 请求编号（非空=已发出）；空串=未发出（链路离线或写入失败），上层无需再判空
+ */
+QString EdgeService::requestLight(bool turnOn)
+{
+    if (!m_online || m_activeClient == 0) {
+        emit lightFailed(QString(), QStringLiteral("边缘机连接已断开，无法控制柜内灯光，请检查连接后重试。"));
+        return QString();
+    }
+
+    static int seq = 0;
+    ++seq;
+    const QString requestId = QStringLiteral("light-%1-%2")
+        .arg(QDateTime::currentMSecsSinceEpoch()).arg(seq);
+
+    QJsonObject frame;
+    frame["type"] = QStringLiteral("light_req");
+    frame["request_id"] = requestId;
+    frame["timestamp"] = QDateTime::currentMSecsSinceEpoch();
+    frame["action"] = turnOn ? QStringLiteral("on") : QStringLiteral("off");
+
+    Pending p;
+    p.frame = frame;
+    p.sentAtMs = nowMs();
+    p.tries = 1;
+    m_pending.insert(requestId, p);
+
+    if (!sendToEdge(frame)) {
+        m_pending[requestId].failed = true;
+        emit lightFailed(QString(), QStringLiteral("灯光控制请求发送失败，连接恢复后会自动补发，请检查连接。"));
+        return QString();
+    }
+    return requestId;
+}
+
+/**
  * @brief 收到边缘机一帧合法JSON（EdgeLink 转发）
  * @param clientId 来源连接编号
  * @param frame    已解析的JSON对象，type 为 periodic/recognize_ack/open_ack/close_ack
@@ -441,6 +478,22 @@ void EdgeService::onFrameReceived(quintptr clientId, const QJsonObject& frame)
         return;
     }
 
+    if (type == QStringLiteral("light_ack")) {
+        const QString id = frame["request_id"].toString();
+        if (!m_pending.contains(id)) {
+            ++m_dropCount;
+            qWarning() << "[EdgeService] 丢弃帧 #" << m_dropCount << ":" << id;
+            return;
+        }
+        m_pending.remove(id);
+        LightResult result;
+        result.requestId = id;
+        result.success = (frame["result"].toInt(0) == 1);
+        result.message = frame["message"].toString();
+        emit lightFinished(id, result);
+        return;
+    }
+
     if (type == QStringLiteral("close_ack")) {
         // 关柜结果来自 IO 板回报的关柜信号（由模拟器一并模拟 IO 板代答），属事件型帧：
         // 不做 request_id 配对、不登记在途请求、不触发超时重发，只把结果转给上层。
@@ -476,7 +529,9 @@ void EdgeService::onScanTimeout()
     auto it = m_pending.begin();
     while (it != m_pending.end()) {
         Pending& p = it.value();
-        const bool isOpen = (p.frame["type"].toString() == QStringLiteral("open_req"));
+        const QString reqType = p.frame["type"].toString();
+        const bool isLight = (reqType == QStringLiteral("light_req"));
+        const bool isControl = isLight || (reqType == QStringLiteral("open_req"));
         if (nowAt - p.sentAtMs < m_cfg.requestTimeoutMs) {
             ++it;
             continue;
@@ -492,7 +547,9 @@ void EdgeService::onScanTimeout()
             } else {
                 // 第5章③：记通信异常，请求保留等待链路恢复
                 p.failed = true;
-                if (isOpen) {
+                if (isLight) {
+                    emit lightFailed(it.key(), QStringLiteral("灯光控制请求超时且重发次数用尽，已保留待链路恢复"));
+                } else if (isControl) {
                     emit openFailed(it.key(), QStringLiteral("开箱请求超时且重发次数用尽，已保留待链路恢复"));
                 } else {
                     emit recognizeFailed(it.key(), QStringLiteral("识别请求超时且重发次数用尽，已保留待链路恢复"));
@@ -505,7 +562,9 @@ void EdgeService::onScanTimeout()
             // 第5章④：一来一回走完仍无回应（恢复后补发一次）→ 放弃，转人工处理
             const QString id = it.key();
             it = m_pending.erase(it);
-            if (isOpen) {
+            if (isLight) {
+                emit lightFailed(id, QStringLiteral("链路恢复补发后仍无回应，本次灯光控制转人工处理"));
+            } else if (isControl) {
                 emit openFailed(id, QStringLiteral("链路恢复补发后仍无回应，本次业务转人工处理"));
             } else {
                 emit recognizeFailed(id, QStringLiteral("链路恢复补发后仍无回应，本次业务转人工处理"));

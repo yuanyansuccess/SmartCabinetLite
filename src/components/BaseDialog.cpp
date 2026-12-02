@@ -15,6 +15,7 @@
 #include <QLayout>
 #include <QTimer>
 #include <QWindow>
+#include <QEventLoop>
 
 namespace {
 
@@ -205,6 +206,20 @@ void BaseDialog::centerOnParent(QWidget* dialog)
             << "topLeft" << topLeft << "available" << sg;
 #endif
     dialog->move(topLeft);
+}
+
+/**
+ * @brief 排空当前事件派发，让已入队的事件先处理完再返回
+ *
+ * 模态对话框在按钮/触摸事件派发栈内被同步 exec() 时，会压在派发栈上引发
+ * 弹窗尺寸协商异常或界面假死。此处用 QEventLoop + QTimer::singleShot(0)
+ * 让本轮事件派发先结束、在干净的事件循环轮次里继续，之后再弹出对话框。
+ */
+void BaseDialog::drainEventDispatch()
+{
+    QEventLoop loop;
+    QTimer::singleShot(0, &loop, &QEventLoop::quit);
+    loop.exec();
 }
 
 /**

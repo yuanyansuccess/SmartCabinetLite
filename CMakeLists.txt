@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(QtSmartCabinet VERSION 2.0.0 LANGUAGES CXX)
-# 作者：袁燕  智能工具柜上位机管理系统（Qt Widgets）
+# 作者：袁燕  智能工具柜上位机管理系统（Qt Widgets�?
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,7 +8,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-# ── 交叉编译检测 ──
+# ── 交叉编译检�?──
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm")
     set(KYLIN_ARM TRUE)
     message(STATUS "Kylin ARM64 cross-compile mode")
@@ -49,7 +49,7 @@ endif()
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Sql Network)
 
 # ── 平台特定配置 ──
-# 麒麟适配：Linux下启用Qt Multimedia摄像头支持
+# 麒麟适配：Linux下启用Qt Multimedia摄像头支�?
 if(KYLIN_ARM OR KYLIN_X86)
     find_package(Qt6 COMPONENTS Multimedia MultimediaWidgets QUIET)
     if(Qt6Multimedia_FOUND AND Qt6MultimediaWidgets_FOUND)
@@ -58,7 +58,7 @@ if(KYLIN_ARM OR KYLIN_X86)
     else()
         message(WARNING "Linux/Kylin: Qt Multimedia not found, camera disabled")
     endif()
-    # 麒麟兼容宏
+    # 麒麟兼容�?
     add_compile_definitions(LINUX_SYSTEM KYLIN_COMPATIBLE)
     # ARM64 编译优化
     if(KYLIN_ARM)
@@ -84,11 +84,11 @@ else()
     endif()
 endif()
 
-# ═══════════════════════════════════════════
-# 源文件配置
-# ═══════════════════════════════════════════
+# ══════════════════════════════════════════�?
+# 源文件配�?
+# ══════════════════════════════════════════�?
 
-# Common层 (共享)
+# Common�?(共享)
 set(COMMON_SOURCES
     src/common/AppConfig.cpp
     src/common/DatabaseManager.cpp
@@ -96,7 +96,7 @@ set(COMMON_SOURCES
     src/common/Logger.cpp
 )
 
-# 数据层 (db/)
+# 数据�?(db/)
 set(DB_SOURCES
     src/db/UserDAO.cpp
     src/db/FaceRecogLogDAO.cpp
@@ -110,23 +110,21 @@ set(DB_SOURCES
     src/db/ToolDAOMapping.cpp
     src/db/RecordDAO.cpp
     src/db/AlertDAO.cpp
-    src/db/TaskTypeDAO.cpp
-    src/db/DepartmentDAO.cpp
 )
 
-# 控制层（页面通过控制器访问业务逻辑）
+# 控制层（页面通过控制器访问业务逻辑�?
 set(CONTROLLER_SOURCES
     src/controller/ToolController.cpp
     src/controller/UserController.cpp
 )
 
-# 通信层 (comm/ — 与边缘计算机通信接口)
+# 通信�?(comm/ �?与边缘计算机通信接口)
 set(COMM_SOURCES
     src/comm/EdgeLink.cpp
     src/comm/EdgeService.cpp
 )
 
-# 服务层
+# 服务�?
 set(SERVICE_SOURCES
     src/services/AuthService.cpp
     src/services/AlertService.cpp
@@ -136,11 +134,10 @@ set(SERVICE_SOURCES
     src/services/ReturnService.cpp
     src/services/SettingService.cpp
     src/services/FaceRecognitionService.cpp
-    src/services/MaintenanceService.cpp
 )
 
-# 页面层
-# UI布局文件（Qt Designer可视化维护，AUTOUIC生成ui_*.h）
+# 页面�?
+# UI布局文件（Qt Designer可视化维护，AUTOUIC生成ui_*.h�?
 set(PAGE_UIS
     src/pages/LedgerStatsPage.ui
     src/pages/AlertLogsPage.ui
@@ -158,8 +155,8 @@ set(PAGE_SOURCES
     src/pages/MenuHomePage.cpp
     src/pages/CabinetSessionDialog.cpp
     src/pages/ForceChangePasswordDialog.cpp
+    src/pages/ChangePasswordDialog.cpp
     src/pages/ForgotPasswordDialog.cpp
-    src/pages/RoleSelectDialog.cpp
     src/pages/UserManagementPage.cpp
     src/pages/UserManagementPageUserDialog.cpp
     src/pages/UserManagementPageFaceEnroll.cpp
@@ -182,18 +179,17 @@ set(PAGE_SOURCES
     src/pages/SystemSettingsPageNetwork.cpp
     src/pages/SystemSettingsPageDisplay.cpp
     src/pages/SystemSettingsPageBackup.cpp
-    src/pages/SystemSettingsPageTaskConfig.cpp
 )
 
-# 工具类
+# 工具�?
 set(UTILS_SOURCES
     src/utils/StyleHelper.cpp
     src/utils/DeviceProfile.cpp
-    src/utils/PinyinDict.cpp        # 内置全量常用字拼音静态词库
+    src/utils/PinyinDict.cpp        # 内置全量常用字拼音静态词�?
     src/utils/PinyinInput.cpp       # 拼音输入引擎（与界面解耦的纯逻辑层）
 )
 
-# 组件层（触屏组件）
+# 组件层（触屏组件�?
 set(COMPONENT_SOURCES
     src/components/SoftKeyboard.cpp
     src/components/NumKeypad.cpp
@@ -213,7 +209,7 @@ set(COMPONENT_SOURCES
     src/components/BaseDialog.cpp
 )
 
-# 主窗口 (src/根目录)
+# 主窗�?(src/根目�?
 set(MAINWINDOW_SOURCE
     src/MainWindow.cpp
 )
@@ -238,9 +234,9 @@ if(WIN32)
     list(APPEND ALL_SOURCES resources/app.rc)
 endif()
 
-# ═══════════════════════════════════════════
-# 头文件 (用于MOC)
-# ═══════════════════════════════════════════
+# ══════════════════════════════════════════�?
+# 头文�?(用于MOC)
+# ══════════════════════════════════════════�?
 set(ALL_HEADERS
     # Comm
     src/comm/CommTypes.h
@@ -265,7 +261,6 @@ set(ALL_HEADERS
     src/model/ToolCabinet.h
     src/model/BorrowRecord.h
     src/model/AlertLog.h
-    src/model/TaskType.h
     # DB
     src/db/BaseDAO.h
     src/db/UserDAO.h
@@ -273,8 +268,6 @@ set(ALL_HEADERS
     src/db/ToolDAO.h
     src/db/RecordDAO.h
     src/db/AlertDAO.h
-    src/db/TaskTypeDAO.h
-    src/db/DepartmentDAO.h
     # Controller
     src/controller/ToolController.h
     src/controller/UserController.h
@@ -287,16 +280,15 @@ set(ALL_HEADERS
     src/services/FaceRecognitionService.h
     src/services/AlertService.h
     src/services/CheckoutService.h
-    src/services/MaintenanceService.h
     # Pages
     src/pages/LoginPage.h
     src/pages/MenuHomePage.h
     src/pages/CabinetSessionDialog.h
     src/pages/ForceChangePasswordDialog.h
+    src/pages/ChangePasswordDialog.h
     src/pages/ForgotPasswordDialog.h
-    src/pages/RoleSelectDialog.h
     src/pages/UserManagementPage.h
-    src/pages/BatchImportDialog.h      # 批量导入用户对话框
+    src/pages/BatchImportDialog.h      # 批量导入用户对话�?
     src/pages/ToolManagementPage.h
     src/pages/ToolListDialog.h
     src/pages/ToolBorrowPage.h
@@ -310,14 +302,14 @@ set(ALL_HEADERS
     src/utils/StyleHelper.h
     src/utils/LayoutHelper.h       # 布局清理工具（统一清空布局的写法）
     src/utils/DeviceProfile.h
-    src/utils/ScreenFit.h           # 全屏对话框按屏幕矩形铺满（麒麟窗口管理器兼容）
+    src/utils/ScreenFit.h           # 全屏对话框按屏幕矩形铺满（麒麟窗口管理器兼容�?
     src/utils/PinyinDict.h          # 拼音词库接口
     src/utils/PinyinInput.h         # 拼音输入引擎接口
     src/utils/PinyinDictData.h      # 拼音词库数据（自动生成）
     src/utils/PinyinPhraseData.h    # 拼音词组联想数据（自动生成）
     # Components
     src/components/SoftKeyboard.h
-    src/components/NumKeypad.h        # 独立数字软键盘
+    src/components/NumKeypad.h        # 独立数字软键�?
     src/components/FaceCameraWidget.h
     src/components/DeepFaceExtractor.h  # 深度学习人脸特征提取
     src/components/TopBar.h
@@ -337,15 +329,15 @@ set(ALL_HEADERS
     src/MainWindow.h
 )
 
-# ═══════════════════════════════════════════
+# ══════════════════════════════════════════�?
 # include目录
-# ═══════════════════════════════════════════
+# ══════════════════════════════════════════�?
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/comm
     ${CMAKE_CURRENT_SOURCE_DIR}/src/common   # DatabaseManager优先使用common版本
     ${CMAKE_CURRENT_SOURCE_DIR}/src/model
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/db       # 统一DAO层 namespace db::
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/db       # 统一DAO�?namespace db::
     ${CMAKE_CURRENT_SOURCE_DIR}/src/controller
     ${CMAKE_CURRENT_SOURCE_DIR}/src/services
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pages
@@ -353,17 +345,17 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components
 )
 
-# ═══════════════════════════════════════════
+# ══════════════════════════════════════════�?
 # VS解决方案资源管理器文件夹分组
-# 使用 source_group TREE 让 VS 按目录树显示源文件，同名文件按目录区分
-# ═══════════════════════════════════════════
+# 使用 source_group TREE �?VS 按目录树显示源文件，同名文件按目录区�?
+# ══════════════════════════════════════════�?
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX "Source" FILES ${ALL_SOURCES})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX "Header" FILES ${ALL_HEADERS})
 
-# ═══════════════════════════════════════════
-# 可执行文件
-# ═══════════════════════════════════════════
-# 麒麟适配：WIN32标志仅在Windows下使用，Linux下移除
+# ══════════════════════════════════════════�?
+# 可执行文�?
+# ══════════════════════════════════════════�?
+# 麒麟适配：WIN32标志仅在Windows下使用，Linux下移�?
 if(WIN32)
     add_executable(QtSmartCabinet WIN32 ${ALL_SOURCES} ${ALL_HEADERS})
 else()
@@ -374,7 +366,7 @@ target_link_libraries(QtSmartCabinet PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Sql Qt6::Network
 )
 
-# ── Windows 摄像头/MySQL ──
+# ── Windows 摄像�?MySQL ──
 if(WIN32)
     set(WIN_LIBS mfplat mf mfreadwrite shlwapi uuid)
     target_link_libraries(QtSmartCabinet PRIVATE ${WIN_LIBS})
@@ -386,14 +378,14 @@ if(WIN32)
     # windeployqt POST_BUILD
     find_program(WINDEPLOYQT windeployqt HINTS ${CMAKE_PREFIX_PATH}/bin)
     if(WINDEPLOYQT)
-        # --no-opengl-sw：不部署 SwiftShader 软件渲染库(19.7MB)，
-        #   柜机与调试机均有 GPU 或系统自带 OpenGL，该库用不上。
-        #   VC++ 运行时安装包(vc_redist)由 scripts/prune_runtime.ps1 在交付前删除，
-        #   msvcp140 等运行时 DLL 必须保留，柜机未必预装 VC 运行库。
+        # --no-opengl-sw：不部署 SwiftShader 软件渲染�?19.7MB)�?
+        #   柜机与调试机均有 GPU 或系统自�?OpenGL，该库用不上�?
+        #   VC++ 运行时安装包(vc_redist)�?scripts/prune_runtime.ps1 在交付前删除�?
+        #   msvcp140 等运行时 DLL 必须保留，柜机未必预�?VC 运行库�?
         add_custom_command(TARGET QtSmartCabinet POST_BUILD
-            # --no-system-d3d-compiler：D3Dcompiler_47.dll 由 Windows 系统目录
-            #   (System32) 提供，无需随包部署；本机 build 目录对该文件名写入被
-            #   ACL 拒绝导致 POST_BUILD 误报失败，跳过部署不影响程序运行。
+            # --no-system-d3d-compiler：D3Dcompiler_47.dll �?Windows 系统目录
+            #   (System32) 提供，无需随包部署；本�?build 目录对该文件名写入被
+            #   ACL 拒绝导致 POST_BUILD 误报失败，跳过部署不影响程序运行�?
             COMMAND ${WINDEPLOYQT} --no-translations --no-opengl-sw --no-system-d3d-compiler $<TARGET_FILE:QtSmartCabinet>
             COMMENT "Deploying Qt runtime libraries..."
         )
@@ -403,12 +395,12 @@ endif()
 # ── VS启动项目设置 ──
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT QtSmartCabinet)
 
-# ═══════════════════════════════════════════
-# 单元测试（Qt Test，tests/test_components）
+# ══════════════════════════════════════════�?
+# 单元测试（Qt Test，tests/test_components�?
 # 开关：-DSMARTCABINET_BUILD_TESTS=OFF 可关闭；测试失败不影响主程序
-# ═══════════════════════════════════════════
+# ══════════════════════════════════════════�?
 option(SMARTCABINET_BUILD_TESTS "构建单元测试" ON)
-# tests/ 目录不入版本库（见 .gitignore），故加存在性判断：
+# tests/ 目录不入版本库（�?.gitignore），故加存在性判断：
 # 目录缺失时自动跳过测试构建，保证仅含核心代码的克隆也能正常配置与编译
 if(SMARTCABINET_BUILD_TESTS AND EXISTS "${CMAKE_SOURCE_DIR}/tests/CMakeLists.txt")
     enable_testing()

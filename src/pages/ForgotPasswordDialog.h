@@ -82,10 +82,9 @@ private:
     void startVerifySession(bool resetAttempts = true);
     /// 停止本轮刷脸验证：停轮询与总超时并关闭摄像头
     void stopVerifySession();
-    /// 切换到设密页并显示已验证用户信息
+    /// 切换到设密页并显示已验证用户姓名
     /// @param realName 用户姓名
-    /// @param workNo 工号
-    void gotoResetPage(const QString& realName, const QString& workNo);
+    void gotoResetPage(const QString& realName);
 
     QStackedWidget*   m_pages = nullptr;
     FaceCameraWidget* m_camera = nullptr;

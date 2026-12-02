@@ -47,6 +47,19 @@ ReturnService::Result ReturnService::returnTools(const QList<int>& recordIds, in
         QString expectedReturnTime = rec["expectedReturnTime"].toString();
         QString borrowTime = rec["borrowTime"].toString();
 
+        // 旧记录未保存位置映射ID时，按工具ID找回仍处于借出状态的位置映射，保证归还后位置可复位。
+        // 丢失场景保持位置被占用，不做找回；找不到映射时跳过复位，仅完成记录归还。
+        if (mappingId <= 0 && condition != "丢失") {
+            const QJsonArray borrowedPositions = toolDao.findBorrowedOutPositions(0);
+            for (int posIdx = 0; posIdx < borrowedPositions.size(); ++posIdx) {
+                const QJsonObject posObj = borrowedPositions.at(posIdx).toObject();
+                if (posObj.value("toolId").toInt() == toolId) {
+                    mappingId = posObj.value("mappingId").toInt();
+                    break;
+                }
+            }
+        }
+
         // 计算是否超期
         bool isOverdue = false;
         if (!expectedReturnTime.isEmpty()) {
@@ -79,6 +92,11 @@ ReturnService::Result ReturnService::returnTools(const QList<int>& recordIds, in
             // 损坏的工具更新tool_info状态为maintenance
             if (stepOk && condition == "损坏") {
                 stepOk = toolDao.updateStatus(toolId, SC::TOOL_MAINTENANCE);
+            }
+            // 正常归还：工具本体状态可能残留借出态，复位为在库，与位置映射状态保持一致。
+            // 丢失场景不加此复位：位置仍被占用，工具保持借出态不参与在库统计。
+            if (stepOk && condition == "正常") {
+                stepOk = toolDao.updateStatus(toolId, SC::TOOL_IN_STOCK);
             }
             // 第二步写失败必须中断并回滚：否则出现"记录已还、位置仍占用"的脏数据
             if (!stepOk) {
@@ -119,12 +137,13 @@ ReturnService::Result ReturnService::returnTools(const QList<int>& recordIds, in
 }
 
 /**
- * @brief 查询所有位置处于借用中的待归还记录（不限用户，管理员视图）
+ * @brief 查询所有待归还记录（不限用户，管理员视图），含借用中与已逾期
  * @param page 页码（从 1 开始）
  * @param pageSize 每页条数
  * @return 分页结果对象（含待归还记录列表与总数）
  */
 QJsonObject ReturnService::getAllBorrowingRecords(int page, int pageSize) {
     RecordDAO dao;
-    return dao.findAll(0, 0, SC::RECORD_BORROWING, "", "", page, pageSize);
+    const QString statuses = SC::RECORD_BORROWING + "," + SC::RECORD_OVERDUE;
+    return dao.findAll(0, 0, statuses, "", "", page, pageSize);
 }

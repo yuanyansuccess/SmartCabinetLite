@@ -32,7 +32,7 @@ public:
     static QString generateSalt();
     static bool verifyPassword(const QString& password, const QString& salt, const QString& storedHash);
 
-    // ── 密码登录防爆破锁定（整机级：任意工号连续失败累计到同一计数） ──
+    // ── 密码登录防爆破锁定（整机级：任意姓名连续失败累计到同一计数） ──
     /// 密码登录是否处于锁定中，remainMs 返回剩余毫秒（可传 nullptr）
     static bool isPasswordLoginLocked(qint64* remainMs = nullptr);
     /// 记录一次密码失败，观察窗口内达到阈值时返回 true=本次触发锁定

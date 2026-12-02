@@ -20,6 +20,7 @@
 
 class FaceCameraWidget;
 class NumKeypad;
+class QComboBox;
 
 class LoginPage : public QWidget {
     Q_OBJECT
@@ -75,11 +76,12 @@ private slots:
     void onFaceCaptured(const QImage& image, double confidence);
     void onCameraError(const QString& msg);
     void onFaceStateChanged(int state);
-    void onUsernameFieldClicked();
     void onPasswordFieldClicked();
     void onPasswordLogin();
     /// 忘记密码：弹出刷脸验证对话框，成功后自助设置新密码
     void onForgotPassword();
+    /// 修改密码：弹出对话框选择用户并校验当前密码后自助修改
+    void onChangePassword();
     void onTryFaceAgain();
     void onExitSystem();  // 退出系统按钮
 
@@ -108,7 +110,11 @@ private:
     void buildPasswordForm(QVBoxLayout* layout);
     /** 登录失败/摄像头不可用提示条（人脸失败或锁定文案共用样式入口） */
     void buildErrorTip(QVBoxLayout* pfLayout);
-    /** 单条凭据输入行（工号或密码）：标签+圆角输入框+键盘按钮，两字段复用消除重复 */
+    /** 构建姓名下拉框：加载全部启用用户，显示姓名、数据为登录账号 */
+    void buildUserCombo(QVBoxLayout* pfLayout);
+    /** 加载启用用户到姓名下拉框（显示姓名，itemData 存登录账号） */
+    void loadUserCombo();
+    /** 单条凭据输入行（密码）：标签+圆角输入框+键盘按钮 */
     void buildCredentialField(QVBoxLayout* pfLayout, const QString& labelText, QLineEdit*& edit,
                               const QString& placeholder, bool isPassword, void (LoginPage::*clickedSlot)());
     /** 登录/忘记密码/重新刷脸 操作区 */
@@ -198,7 +204,7 @@ private:
 
     // 密码登录
     QWidget* m_passwordForm;
-    QLineEdit* m_usernameEdit;
+    QComboBox* m_userCombo = nullptr;  // 姓名下拉框：显示姓名，itemData 存登录账号
     QLineEdit* m_passwordEdit;
     QPushButton* m_loginBtn;
     QLabel* m_errorLabel;
@@ -206,14 +212,14 @@ private:
     QPushButton* m_altLoginHint = nullptr;
     /** 忘记密码入口链接（密码模式下显示） */
     QPushButton* m_forgotPwdBtn = nullptr;
+    /** 修改密码入口链接（密码模式下显示） */
+    QPushButton* m_changePwdBtn = nullptr;
     QPushButton* m_tryFaceBtn;
     QPushButton* m_exitBtn = nullptr;  // 退出系统按钮
 
     // 成功卡片
     QWidget* m_successBox;
     QLabel* m_successName;
-    QLabel* m_successWorkNo;
-    QLabel* m_successDept;
     QLabel* m_successTime;
     QLabel* m_successSimilarity;
 
@@ -243,10 +249,9 @@ private:
     /** 密码登录锁定倒计时（锁定中每秒刷新剩余时间提示，到期自动恢复） */
     QTimer* m_lockCountdownTimer = nullptr;
 
-    // 软键盘
-    // 账号改纯数字0....................................................................工号，用户名/密码统一由NumKeypad输入，移除字母软键盘
-    NumKeypad* m_numKeypad = nullptr;   // 独立数字键盘，顶层Popup零穿透
-    QString m_activeField; // "username" or "password"
+    // 软键盘：仅密码用数字键盘（姓名改为下拉框选择）
+    NumKeypad* m_numKeypad = nullptr;        // 密码输入，顶层Popup零穿透
+    QString m_activeField;  // 当前键盘目标字段标识
 
     // 待登录用户(识别成功后暂存)
     QJsonObject m_pendingUser;

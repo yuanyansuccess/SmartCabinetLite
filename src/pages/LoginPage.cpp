@@ -4,8 +4,7 @@
  * @author 袁燕
  *
  * 完善BS端复刻：接入状态圆点、陌生人卡片、密码表单提示
- * 人脸识别改走后端API：发送face image→后端face-api.js提取特征→余弦比对
- *           修复本地纹理哈希与Web版face-api.js特征不兼容导致刷脸进不去的致命问题
+ * 人脸识别走后端服务：采集人脸图像交后端提取特征并做余弦比对
  */
 #include "LoginPage.h"
 #include "components/FaceCameraWidget.h"
@@ -15,8 +14,11 @@
 #include "services/FaceRecognitionService.h"
 #include "components/MessageDialog.h"  // 锁定警示弹窗（表单红字外的醒目提示）
 #include "pages/ForgotPasswordDialog.h"  // 忘记密码（刷脸验证后自助改密）
+#include "pages/ChangePasswordDialog.h"  // 修改密码（选择用户+校验当前密码）
+#include "controller/UserController.h"  // 姓名下拉框加载启用用户
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QComboBox>
 #include <QStackedWidget>
 #include <QSpacerItem>
 #include <QDialog>
@@ -25,7 +27,7 @@
 #include <QMouseEvent>
 #include <QDateTime>
 #include <QDebug>
-#include <QRegularExpression>  // 工号纯数字校验
+#include <QRegularExpression>
 #include <QPixmap>
 #include <QCoreApplication>
 #include <QNetworkAccessManager>
@@ -36,7 +38,7 @@
 #include <QJsonArray>
 #include <QApplication>  // qApp->quit()退出系统
 #include "common/Constants.h"
-#include "common/UserInputValidator.h"  // 工号与密码校验规则及提示文案
+#include "common/UserInputValidator.h"  // 口令校验规则及提示文案
 
 /**
  * @brief 构造函数，初始化 LoginPage 对象并连接信号槽
@@ -48,17 +50,11 @@ LoginPage::LoginPage(QWidget* parent) : QWidget(parent),
     setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #0d1b2a,stop:0.4 #162d45,stop:1 #1e3f5e);");
     setupUI();
 
-    // 初始化数字键盘
-    // 账号为纯数字工号：用户名/密码统一由NumKeypad输入，移除字母软键盘
+    // 密码输入使用数字键盘
     m_numKeypad = new NumKeypad(this);
     connect(m_numKeypad, &NumKeypad::confirmed, this, [this]() {
         m_numKeypad->hide();
-        if (m_activeField == "username") {
-            // 工号确认 → 切换到密码输入
-            m_passwordEdit->clear();
-            m_activeField = "password";
-            QTimer::singleShot(150, this, &LoginPage::onPasswordFieldClicked);
-        } else if (m_passwordEdit->text().length() >= 6) {
+        if (m_passwordEdit->text().length() >= 6) {
             // 注意：不能在软键盘 mouseReleaseEvent 事件派发过程中
             // 同步执行 onPasswordLogin()。该函数会发出 loginSuccess → MainWindow::onLoginSuccess，
             // 后者内部还有模态对话框的嵌套事件循环；而此刻键盘面板窗口正在派发鼠标事件，
@@ -85,7 +81,7 @@ LoginPage::LoginPage(QWidget* parent) : QWidget(parent),
         if (!AuthService::isPasswordLoginLocked(&remainMs)) {
             // 锁定到期：停止刷新并给出恢复提示
             m_lockCountdownTimer->stop();
-            showFormNotice(QStringLiteral("密码登录已恢复，请输入工号密码"));
+            showFormNotice(QStringLiteral("密码登录已恢复，请输入姓名和密码"));
             return;
         }
         m_errorLabel->setText(QStringLiteral("密码登录已锁定，请%1后重试，或刷脸登录")
@@ -110,7 +106,7 @@ LoginPage::~LoginPage() {
         m_dotBlinkTimer->stop();
     }
 
-    // 2. 断开摄像头和软键盘的信号（防止析构期间回调触发）
+    // 2. 断开摄像头和数字键盘的信号（防止析构期间回调触发）
     if (m_faceCamera) {
         m_faceCamera->disconnect();
         m_faceCamera->stopCamera();
@@ -129,21 +125,27 @@ LoginPage::~LoginPage() {
 
 
 // ==============================================================
-// 【④ 账号密码登录
-//   工号/密码输入、数字键盘、登录校验
+// 【④ 姓名+密码登录
+//   姓名/密码输入、软键盘、登录校验
 // ==============================================================
 /**
- * @brief 账号输入框获得焦点事件处理：弹出软键盘
+ * @brief 加载启用用户到姓名下拉框，显示姓名、itemData 存登录账号
+ * @note 通过 UserController 取数，不直连数据库；刷新时尽量保留已选项
  */
-void LoginPage::onUsernameFieldClicked() {
-    m_activeField = "username";
-    // 工号改纯数字：统一使用数字键盘（不随机打乱、明文显示）
-    if (m_numKeypad) {
-        m_numKeypad->setShuffle(false);
-        m_numKeypad->setShowPassword(true);
-        m_numKeypad->attach(m_usernameEdit);
-        m_numKeypad->show();
+void LoginPage::loadUserCombo() {
+    if (!m_userCombo) return;
+    const QString currentUsername = m_userCombo->currentData().toString();
+    m_userCombo->clear();
+    UserController ctrl;
+    const UserController::PageResult result = ctrl.getUserList(
+        1, SC::PAGE_SIZE_UNLIMITED, QString(), SC::USER_ACTIVE);
+    int selectedIndex = -1;
+    for (const User& user : result.list) {
+        const int index = m_userCombo->count();
+        m_userCombo->addItem(user.realName, user.username);
+        if (user.username == currentUsername) selectedIndex = index;
     }
+    if (selectedIndex >= 0) m_userCombo->setCurrentIndex(selectedIndex);
 }
 
 /**
@@ -205,19 +207,12 @@ void LoginPage::onPasswordLogin() {
     }
     m_lockCountdownTimer->stop();
 
-    QString username = m_usernameEdit->text().trimmed();
-    QString password = m_passwordEdit->text();
+    const QString username = m_userCombo ? m_userCombo->currentData().toString() : QString();
+    const QString password = m_passwordEdit->text();
 
-    // 输入校验：规则与提示文案统一由 common::UserInputValidator 提供，
-    // 登录页与用户管理页共用同一套规则，避免同一规则两处措辞
+    // 姓名从下拉框选取，选中项的登录账号为空说明尚未选择用户
     if (username.isEmpty()) {
-        m_errorLabel->setText(QStringLiteral("请输入工号"));
-        m_errorLabel->setVisible(true);
-        return;
-    }
-    // 工号为纯数字（与数字键盘输入、DB存储格式统一）
-    if (!common::isValidWorkNo(username)) {
-        m_errorLabel->setText(common::workNoInvalidText());
+        m_errorLabel->setText(QStringLiteral("请选择用户"));
         m_errorLabel->setVisible(true);
         return;
     }
@@ -242,7 +237,7 @@ void LoginPage::onPasswordLogin() {
     } else {
         // 登录失败：清空密码+显示错误
         // 失败提示固定为红色，"密码已重置"的成功绿色样式不能残留到此处
-        showFormError(r.message.isEmpty() ? QStringLiteral("工号或密码错误") : r.message);
+        showFormError(r.message.isEmpty() ? QStringLiteral("姓名或密码错误") : r.message);
         m_passwordEdit->clear();
         if (r.locked) {
             // 本次失败恰好触发整机锁定：弹窗强提醒并停止失败后的键盘自动弹出，
@@ -280,15 +275,25 @@ void LoginPage::onForgotPassword() {
     }
 }
 
+/**
+ * @brief 修改密码：弹对话框选择用户，校验当前密码后自助修改
+ * @note 先收起数字键盘，避免全屏遮罩窗口残留遮挡模态对话框
+ */
+void LoginPage::onChangePassword() {
+    if (m_numKeypad) m_numKeypad->hide();
+
+    ChangePasswordDialog dlg(this);
+    dlg.exec();
+}
+
 
 // ==============================================================
 // 【⑤ 登录模式切换与页面状态重置
 //   人脸 ⇄ 密码 切换、失败后复位、重新尝试
 // ==============================================================
 /// 重置所有登录状态——退出登录/登出后清除上一用户的所有残留信息
-/// @details 解决致命Bug：退出登录后LoginPage仍显示"身份验证通过"、张三识别信息、
-/// 自动跳转定时器未停等状态残留，导致界面混乱。
-/// @author 袁燕 - 2026-06-21
+/// @details 清除成功/陌生人卡片、自动跳转定时器与摄像头状态，保证每次回到
+/// 登录页都从干净的初始状态开始。
 void LoginPage::resetPageState() {
     // 1. 停止所有定时器（防止退出后autoJumpTimer触发登录）
     m_autoJumpTimer->stop();
@@ -322,7 +327,7 @@ void LoginPage::resetPageState() {
     if (m_failStatusText) m_failStatusText->setVisible(false);
     if (m_strangerStatusText) m_strangerStatusText->setVisible(false);
     m_altLoginHint->setVisible(true);
-    m_altLoginHint->setText(QStringLiteral("🔑 使用账号密码登录"));
+    m_altLoginHint->setText(QStringLiteral("🔑 使用姓名+密码登录"));
 
     // 6. 重置状态文字（恢复初始文案）
     m_subtitleLabel->setText(QStringLiteral("请面向摄像头"));
@@ -336,7 +341,7 @@ void LoginPage::resetPageState() {
     // 8. 清空所有输入和采集数据
     clearAllForms();
 
-    // 9. 隐藏数字键盘（如果正在显示）
+    // 9. 隐藏密码键盘（如果正在显示）
     if (m_numKeypad) {
         m_numKeypad->hide();
     }
@@ -348,7 +353,7 @@ void LoginPage::resetPageState() {
 
 /// 清除所有表单输入和采集数据
 void LoginPage::clearAllForms() {
-    if (m_usernameEdit) m_usernameEdit->clear();
+    if (m_userCombo && m_userCombo->count() > 0) m_userCombo->setCurrentIndex(0);
     if (m_passwordEdit) m_passwordEdit->clear();
     m_samples.clear();
     m_captureCount = 0;
@@ -371,9 +376,9 @@ void LoginPage::switchToPasswordLogin() {
     if (m_statusDot) m_statusDot->hide();
     if (m_cameraStatusText) m_cameraStatusText->hide();
     // 主动切换登录方式不是错误：只留一句引导文案，
-    // 避免错误栏、标题、状态栏三处控件重复告知"改用账号密码登录"
+    // 避免错误栏、标题、状态栏三处控件重复告知"改用姓名+密码登录"
     m_errorLabel->setVisible(false);
-    m_subtitleLabel->setText(QStringLiteral("请输入账号密码"));
+    m_subtitleLabel->setText(QStringLiteral("请输入姓名+密码"));
 }
 
 /**
@@ -397,7 +402,7 @@ void LoginPage::retryFace() {
     m_logoutSuppressed = false;
     m_logoutSuppressUntilMs = 0;
     m_errorLabel->setVisible(false);
-    m_usernameEdit->clear();
+    if (m_userCombo && m_userCombo->count() > 0) m_userCombo->setCurrentIndex(0);
     m_passwordEdit->clear();
     m_captureCount = 0;
     m_samples.clear();
@@ -410,11 +415,13 @@ void LoginPage::retryFace() {
 
 
 /**
- * @brief 窗口首次显示后再定位退出按钮：构造期宽度尚未确定，须按实际宽度计算避免定位错误 退出按钮跟随窗口右上角 退出前弹窗确认防止误触（小米极简风格） 设计理念：触屏设备无窗口关闭按钮，需明确退出入口 退出系统 - 小米风格二次确认弹窗 窗口显示/尺寸变化、退出系统、状态枚举与结果映射 【⑥ 页面生命周期事件与辅助
+ * @brief 页面显示事件：恢复人脸识别、刷新用户下拉、定位退出按钮
  * @param event 事件对象，由 Qt 事件系统传入
  */
 void LoginPage::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
+    // 每次显示都刷新用户下拉：覆盖注销期间新增/启用的用户（构造时只加载一次会过期）
+    loadUserCombo();
     // 回到登录页且识别未运行（注销后）→ 自动恢复人脸识别，避免摄像头停着不工作
     if (!m_faceRecognitionActive) {
         qInfo() << "[LoginPage] showEvent: face recognition inactive, restarting...";
@@ -578,11 +585,15 @@ void LoginPage::setFaceResult(FaceResult state) {
  */
 bool LoginPage::eventFilter(QObject* obj, QEvent* event) {
     if (event->type() == QEvent::MouseButtonPress) {
-        if (obj == m_usernameEdit) {
-            onUsernameFieldClicked();
-            return true;
-        }
+        // 姓名为下拉框由 Qt 自行展开，无需拦截；仅处理密码框唤起数字键盘
         if (obj == m_passwordEdit) {
+            // 此刻若仍有活跃的 Qt::Popup 弹窗（如姓名下拉列表尚未完全收起），
+            // 同轮事件里再弹键盘会与 popup 关闭竞态（键盘闪关/下拉闪关），
+            // 延迟到下一轮事件循环再唤起键盘，错开同轮 popup 栈
+            if (QApplication::activePopupWidget()) {
+                QTimer::singleShot(0, this, &LoginPage::onPasswordFieldClicked);
+                return true;
+            }
             onPasswordFieldClicked();
             return true;
         }

@@ -163,33 +163,6 @@ public:
     QJsonArray  findPendingPositions(int toolId);
 
     // ═══════════════════════════════════════════════
-    // 维护域数据接口：任务配置/工具维护/位置对照
-    // ═══════════════════════════════════════════════
-    // 所有启用的任务类型
-    // 返回：QJsonArray 每项{typeId, typeName}
-    QJsonArray  allTaskTypes();
-    // 任务类型关联的工具列表
-    // 入参：typeId任务类型ID
-    // 返回：QJsonArray 关联工具列表
-    QJsonArray  findTaskTypeTools(int typeId);
-    // 更新任务类型关联工具数量
-    // 入参：typeId任务类型ID, toolId工具ID, qty数量
-    // 返回：更新成功返回true
-    bool        updateTaskTypeToolQty(int typeId, int toolId, int qty);
-    // 检查任务类型与工具是否已在关联表
-    // 入参：typeId任务类型ID, toolId工具ID
-    // 返回：已关联返回true
-    bool        checkTaskTypeToolExists(int typeId, int toolId);
-    // 新增任务类型关联工具
-    // 入参：typeId任务类型ID, toolId工具ID, qty数量
-    // 返回：新增成功返回true
-    bool        addTaskTypeTool(int typeId, int toolId, int qty);
-    // 删除任务类型关联工具
-    // 入参：typeId任务类型ID, toolId工具ID
-    // 返回：删除成功返回true
-    bool        deleteTaskTypeTool(int typeId, int toolId);
-
-    // ═══════════════════════════════════════════════
     // 位置对照关系查询
     // ═══════════════════════════════════════════════
     // 工具下拉列表

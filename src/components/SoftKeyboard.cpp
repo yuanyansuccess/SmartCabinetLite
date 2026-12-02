@@ -357,7 +357,7 @@ void SoftKeyboard::rebuildKeys() {
                         if (digit == 0) onNextPage();
                         else commitCandidate(digit - 1);
                     } else {
-                        // 无拼音候选时：数字直接上屏，保证同一键盘能输工号/数量
+                        // 无拼音候选时：数字直接上屏，保证同一键盘能输数量等数字内容
                         appendChar(kd.input);
                         emit keyPressed(kd.input);
                     }

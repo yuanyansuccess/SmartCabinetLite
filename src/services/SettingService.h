@@ -18,5 +18,4 @@ public:
                             const QString& type = "", const QString& level = "",
                             const QString& keyword = "");  // 返回QJsonObject含total
     QJsonObject getLedgerStats();
-    QJsonArray getDepartments();
 };

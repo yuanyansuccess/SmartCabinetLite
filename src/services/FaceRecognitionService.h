@@ -25,8 +25,6 @@ public:
         int userId = 0;
         QString username;
         QString realName;
-        QString workNo;
-        QString department;
         QString role;  // 从DB读取真实角色，防止硬编码"user"导致权限错误
         int mustChangePwd = 0;  // 1=该用户仍使用初始口令，登录后须提示修改
         double similarity = 0.0;
@@ -75,10 +73,8 @@ public:
         int     userId      = 0;     ///< 命中者的用户ID
         QString username;            ///< 命中者的登录账号
         QString realName;            ///< 命中者的姓名
-        QString workNo;              ///< 命中者的工号
-        QString department;          ///< 命中者的部门
 
-        /// 命中者的可读标识，形如「张三（工号 CF001）」，缺姓名时退回登录账号
+        /// 命中者的可读标识：优先姓名，缺姓名时退回登录账号，都没有返回"未知用户"
         QString ownerText() const;
     };
 

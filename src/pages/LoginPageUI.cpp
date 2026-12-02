@@ -14,6 +14,7 @@
 #include "services/FaceRecognitionService.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QComboBox>
 #include <QStackedWidget>
 #include <QSpacerItem>
 #include <QDialog>
@@ -23,7 +24,7 @@
 #include <QMouseEvent>
 #include <QDateTime>
 #include <QDebug>
-#include <QRegularExpression>  // 工号纯数字校验
+#include <QRegularExpression>
 #include <QPixmap>
 #include <QCoreApplication>
 #include <QNetworkAccessManager>
@@ -670,8 +671,7 @@ void LoginPage::buildPasswordForm(QVBoxLayout* layout) {
 
     // 数字键盘(m_numKeypad)在构造函数创建，点击字段⌨按钮时由对应槽弹出，此处不加入布局
     buildErrorTip(pfLayout);
-    buildCredentialField(pfLayout, QStringLiteral("工号"), m_usernameEdit,
-                         QStringLiteral("请输入工号（纯数字）"), false, &LoginPage::onUsernameFieldClicked);
+    buildUserCombo(pfLayout);
     buildCredentialField(pfLayout, QStringLiteral("密码"), m_passwordEdit,
                          QStringLiteral("请输入密码"), true, &LoginPage::onPasswordFieldClicked);
     buildLoginActions(pfLayout);
@@ -693,13 +693,36 @@ void LoginPage::buildErrorTip(QVBoxLayout* pfLayout) {
 }
 
 /**
- * @brief 单条凭据输入行：标签+圆角输入框+键盘按钮并排，工号与密码两字段结构一致故复用
+ * @brief 构建姓名下拉框：标签+圆角下拉框，数据由 loadUserCombo 填充
+ * @param pfLayout 父布局，下拉框整体追加到此处
+ */
+void LoginPage::buildUserCombo(QVBoxLayout* pfLayout) {
+    auto* label = new QLabel(QStringLiteral("姓名"));
+    label->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontBody) + "; font-weight:600; color:#555555; background:transparent; margin-bottom:6px;"));
+    pfLayout->addWidget(label);
+
+    m_userCombo = new QComboBox();
+    m_userCombo->setObjectName("userCombo");  // UIA 自动化定位标识
+    m_userCombo->setMinimumHeight(StyleHelper::Token::ControlHeightTouch);
+    m_userCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    m_userCombo->setStyleSheet(QString(
+        "QComboBox{border:2px solid #e0e0e0;border-radius:12px;padding:0 16px;"
+        "" + StyleHelper::fontSize(StyleHelper::Token::FontInput) + ";color:#1a1a2e;background:#fff;}"
+        "QComboBox:hover{border-color:#4da3ff;}"
+        "QComboBox::drop-down{border:none;width:36px;}"
+        "QComboBox QAbstractItemView{" + StyleHelper::fontSize(StyleHelper::Token::FontInput) + ";color:#1a1a2e;}"));
+    loadUserCombo();
+    pfLayout->addWidget(m_userCombo);
+}
+
+/**
+ * @brief 单条凭据输入行：标签+圆角输入框+键盘按钮并排（密码字段使用）
  * @param pfLayout     父布局，字段整体追加到此处
- * @param labelText    字段标签文字（工号/密码）
- * @param edit         输出参数，回填创建的输入框指针到成员(m_usernameEdit/m_passwordEdit)
+ * @param labelText    字段标签文字
+ * @param edit         输出参数，回填创建的输入框指针到成员
  * @param placeholder  输入框占位提示
  * @param isPassword   true=密码框（开启回显掩码），false=明文
- * @param clickedSlot  键盘按钮点击后要触发的槽（onUsernameFieldClicked/onPasswordFieldClicked）
+ * @param clickedSlot  键盘按钮点击后要触发的槽
  */
 void LoginPage::buildCredentialField(QVBoxLayout* pfLayout, const QString& labelText, QLineEdit*& edit,
                                      const QString& placeholder, bool isPassword, void (LoginPage::*clickedSlot)()) {
@@ -759,7 +782,11 @@ void LoginPage::buildLoginActions(QVBoxLayout* pfLayout) {
     connect(m_loginBtn, &QPushButton::clicked, this, &LoginPage::onPasswordLogin);
     pfLayout->addWidget(m_loginBtn);
 
-    // 忘记密码入口：密码已遗忘时刷脸验证身份自助重置（触屏目标高度≥48px）
+    // 忘记密码/修改密码入口：并排居中，触屏目标高度≥48px
+    auto* pwdLinks = new QHBoxLayout();
+    pwdLinks->setAlignment(Qt::AlignCenter);
+    pwdLinks->setSpacing(24);
+
     m_forgotPwdBtn = new QPushButton(QStringLiteral("忘记密码？"));
     m_forgotPwdBtn->setCursor(Qt::PointingHandCursor);
     m_forgotPwdBtn->setMinimumHeight(StyleHelper::Token::ControlHeightTouch);
@@ -767,7 +794,17 @@ void LoginPage::buildLoginActions(QVBoxLayout* pfLayout) {
         "QPushButton{color:#666;" + StyleHelper::fontSize(StyleHelper::Token::FontLabel) + ";border:none;background:transparent;font-weight:600;}"
         "QPushButton:hover{color:#4da3ff;}");
     connect(m_forgotPwdBtn, &QPushButton::clicked, this, &LoginPage::onForgotPassword);
-    pfLayout->addWidget(m_forgotPwdBtn, 0, Qt::AlignHCenter);
+    pwdLinks->addWidget(m_forgotPwdBtn);
+
+    m_changePwdBtn = new QPushButton(QStringLiteral("修改密码？"));
+    m_changePwdBtn->setCursor(Qt::PointingHandCursor);
+    m_changePwdBtn->setMinimumHeight(StyleHelper::Token::ControlHeightTouch);
+    m_changePwdBtn->setStyleSheet(
+        "QPushButton{color:#666;" + StyleHelper::fontSize(StyleHelper::Token::FontLabel) + ";border:none;background:transparent;font-weight:600;}"
+        "QPushButton:hover{color:#4da3ff;}");
+    connect(m_changePwdBtn, &QPushButton::clicked, this, &LoginPage::onChangePassword);
+    pwdLinks->addWidget(m_changePwdBtn);
+    pfLayout->addLayout(pwdLinks);
 
     // 重新人脸识别链接 (Web: .retry-link 14px)
     m_tryFaceBtn = new QPushButton(QStringLiteral("🔄 重新尝试人脸识别"));
@@ -863,15 +900,10 @@ void LoginPage::buildSuccessCard(QVBoxLayout* layout) {
 
 
 
-    m_successName = new QLabel(); m_successWorkNo = new QLabel();
-
-    m_successDept = new QLabel(); m_successTime = new QLabel(); m_successSimilarity = new QLabel();
+    m_successName = new QLabel();
+    m_successTime = new QLabel(); m_successSimilarity = new QLabel();
 
     addInfoRow("👤", QStringLiteral("识别人员"), "", m_successName);
-
-    addInfoRow("🆔", QStringLiteral("工号"), "", m_successWorkNo);
-
-    addInfoRow("🏢", QStringLiteral("所属部门"), "", m_successDept);
 
     addInfoRow("🕐", QStringLiteral("验证时间"), "", m_successTime);
 

@@ -31,7 +31,6 @@ const QString DB_PASS     = "root";  // 默认口令；实际以 system.ini [Dat
 
 // ── 用户角色 ──
 const QString ROLE_ADMIN   = "admin";    // 管理员：登录后直接进管理界面
-const QString ROLE_MANAGER = "manager";  // 管理用户（管理员+普通用户双重身份）：登录后先选身份
 const QString ROLE_USER    = "user";     // 普通用户：登录后进功能选择页（借用归还/查询）
 
 // ── 用户状态（与 sys_user.status 取值一致，新增状态在此登记） ──
@@ -48,7 +47,7 @@ const int PASSWORD_MAX_LENGTH = 12;       // 口令最大长度（设置与修�
 // 忘记密码刷脸身份验证：最多尝试次数，超过则关闭入口防止暴力试探
 const int FACE_VERIFY_MAX_ATTEMPTS = 3;
 
-// ── 密码登录防爆破锁定（整机级：任意工号的失败都累计到同一计数） ──
+// ── 密码登录防爆破锁定（整机级：任意姓名的失败都累计到同一计数） ──
 // 观察窗口(毫秒)：滑动窗口内累计密码失败达到阈值即触发锁定，窗口外的旧失败自动失效
 const int PWD_FAIL_WINDOW_MS  = 5 * 60 * 1000;   // 5分钟
 // 锁定阈值：观察窗口内第4次密码失败触发锁定（连续错3次后仍失败即锁）

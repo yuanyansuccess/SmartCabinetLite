@@ -83,18 +83,6 @@ private:
     void applyResult();        // 识别结果比对并填充清单页
     void fillResultUI();       // 把借/还/告警结果渲染到清单页
 
-    // 开柜页"我的任务工具"只读面板（本机组任务类型+在库工具，位置维度）
-    struct ToolRow { QString name; QString code; QString pos; };
-    struct MyTypeTools { int typeId; QString typeName; QList<ToolRow> tools; };
-    void loadMyTaskTools();                  // 读库：本机组全部任务类型及各自在库工具
-    void selectTypeTab(int idx);             // 切换任务类型页签
-    void rebuildToolCards();                 // 按当前页签重建工具卡片网格（三列）
-    QWidget* makeToolCard(const ToolRow& row); // 构建单个只读工具卡片
-    QList<MyTypeTools> m_myTypes;            // 任务类型及在库工具数据
-    int m_curTypeIdx = 0;                    // 当前选中页签索引
-    QList<QPushButton*> m_typeTabBtns;       // 任务类型页签按钮
-    QScrollArea* m_toolsScroll = nullptr;    // 工具卡片滚动区
-    QLabel* m_stockCountLabel = nullptr;     // "在库 N 件"统计标签
 
     // 开柜基线：开柜瞬间本机组全部在库货位（与关柜识别结果比对）
     struct StockItem {
@@ -107,7 +95,8 @@ private:
     QList<StockItem> m_baselineStock;        // 开柜基线（在库货位快照）
 
     // 本次识别结论（供确认关闭写库）
-    struct BorrowItem { int toolId = 0; int mappingId = 0; QString toolCode; QString toolName; QString position; };
+    struct BorrowItem { int toolId = 0; int mappingId = 0; QString toolCode; QString toolName; QString position;
+                        QString purpose = QStringLiteral("borrow"); };  // 用途：borrow/quality/damage，清单页用户打标
     struct ReturnItem { int recordId = 0; QString toolCode; QString toolName; QString position; };
     struct SessionMisplaced {                // 归还错放明细：归还工具被放在非登记货位
         QString toolCode;
@@ -127,7 +116,7 @@ private:
     QStackedWidget* m_stack = nullptr;
 
     // 页面0：取放页
-    QWidget* m_openReady = nullptr;  // 开柜成功后展示：欢迎语 + 任务工具面板 + 关闭智能柜
+    QWidget* m_openReady = nullptr;  // 开柜成功后展示：欢迎语 + 在库工具参考面板 + 关闭智能柜
     QPushButton* m_closeBtn = nullptr;
     QLabel* m_iconLabel = nullptr;   // 页面标题图标
     QLabel* m_titleLabel = nullptr;  // 页面标题

@@ -121,14 +121,14 @@ SmartCabinetLite/
 | 功能选择 | UserEntryDialog | 普通用户入口（借用归还/查询/退出） |
 | 借还会话 | CabinetSessionDialog | 开柜-取还-清单确认-落库 |
 | 仪表盘 | DashboardPage | 统计卡片+借用列表+告警面板 |
-| 工具借用 | ToolBorrowPage | 任务类型+工具选择+借用登记 |
+| 工具借用 | ToolBorrowPage | 工具选择+借用登记 |
 | 工具归还 | ToolReturnPage | 借用记录+归还登记 |
 | 工具管理 | ToolManagementPage | 工具CRUD+详情三Tab |
 | 工具入库 | ToolCheckinPage | pending工具入库到位置 |
 | 工具出库 | ToolCheckoutPage | 位置工具出库（移除识别信息） |
 | 用户管理 | UserManagementPage | 用户CRUD+批量导入+人脸录入 |
 | 批量导入 | BatchImportDialog | Excel 批量导入用户 |
-| 台账统计 | LedgerStatsPage | 分类/部门/日期多维度统计 |
+| 台账统计 | LedgerStatsPage | 分类/日期多维度统计 |
 | 告警日志 | AlertLogsPage | 告警列表+筛选+处理闭环 |
 | 系统设置 | SystemSettingsPage | 系统参数（网络/告警/借还/备份+系统信息） |
 | 系统维护 | SystemMaintenancePage | 工具维护/对照关系/位置映射维护 |
@@ -189,10 +189,10 @@ SmartCabinetLite/
 
 ### 表结构
 以 `src/db/` 下各 DAO 为准（表数量随版本演进，README 不再列举避免过期）。
-主要表：`sys_user`、`sys_department`、`tool_info`、`tool_category`、`tool_cabinet`、
+主要表：`sys_user`、`tool_info`、`tool_category`、`tool_cabinet`、
 `machine_group`、`tool_position_mapping`（位置映射，位置维度的核心表）、
 `tool_borrow_record`（借用记录）、`sys_operation_log`（出入库操作日志）、
-`sys_alert`（告警）、`sys_alert_type`（告警类型字典）、`task_type`（任务类型）、
+`sys_alert`（告警）、`sys_alert_type`（告警类型字典）、
 `sys_face`（人脸特征）、`sys_face_log`（识别日志）、`stranger_access_log`（陌生人记录）。
 
 > 排查数据问题直接查 MySQL，**不要**在代码里写数据修复函数（项目铁律）。
@@ -210,7 +210,7 @@ SmartCabinetLite/
 ---
 
 ### 表结构（14张表）
-`sys_user`, `sys_department`, `sys_alert`, `sys_alert_type`, `sys_operation_log`, `machine_group`, `tool_category`, `tool_cabinet`, `tool_info`, `tool_position_mapping`, `task_type`, `task_type_tool`, `tool_borrow_record`, `face_recog_log`
+`sys_user`, `sys_alert`, `sys_alert_type`, `sys_operation_log`, `machine_group`, `tool_category`, `tool_cabinet`, `tool_info`, `tool_position_mapping`, `tool_borrow_record`, `face_recog_log`
 
 ### 视图（1个）
 `v_tool_latest_operation`（工具最新操作视图，被 ToolDAOToolEntity 两处 LEFT JOIN 使用；`v_tool_stats` 经核查代码零引用，已从生产库与备份中删除）

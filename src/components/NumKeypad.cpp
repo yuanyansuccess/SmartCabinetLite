@@ -173,20 +173,20 @@ void NumKeypad::hide()
     m_panel   = nullptr;
     if (!overlay && !panel) return;
 
-    // 崩溃修复（0xC0000005 读取 0xFFFFFFFFFFFFFFFF @ Qt6Widgets）：
-    // 本函数是在"本面板(顶层Popup窗口)自己的 mouseReleaseEvent"里被调用的
-    // （LoginPage::confirmed 回调第一句就是 m_numKeypad->hide()）。
-    // 此时同步 hide()/close()/delete 面板，等于在事件派发尚未返回时销毁正在派发事件的窗口，
-    // Qt 内部随后访问已释放的 QWidget/QWindow → 访问冲突；随后整条登录链
-    // （onPasswordLogin → loginSuccess → MainWindow::onLoginSuccess）继续在已损坏的
-    // 窗口状态上跑，最终在 onLoginSuccess 第一处 Qt 调用处崩溃。
-    // 注意：面板/遮罩的关闭与销毁延迟到本轮事件派发结束（singleShot(0)）执行，
-    // 且必须 deleteLater 释放——仅 close()+置空指针会每次登录泄漏一个全屏半透明顶层窗口。
+    // 遮罩是纯静态容器、从不派发鼠标事件，同步收起无崩溃风险：立即 hide 能
+    // 消除遮罩的存活窗口期——遮罩若延迟消失，期间用户的下一次点击（如姓名下拉）
+    // 会被重放进仍活跃的 popup 栈，导致下拉一点就闪关。
+    if (overlay) { overlay->hide(); overlay->close(); overlay->deleteLater(); }
+
+    // 面板则必须延迟销毁：本函数可能是在面板自己的 mouseReleaseEvent 派发中被调用，
+    // 同步销毁正在派发事件的窗口会让 Qt 随后访问已释放的 QWidget/QWindow（崩溃）；
+    // 面板的关闭与销毁延迟到本轮事件派发结束（singleShot(0)）执行，且必须 deleteLater
+    // 释放——仅 close()+置空指针会每次登录泄漏一个顶层窗口。
+    if (!panel) return;
     QObject* ctx = m_ownerWidget ? static_cast<QObject*>(m_ownerWidget)
                                  : static_cast<QObject*>(this);
-    QTimer::singleShot(0, ctx, [overlay, panel]() {
-        if (overlay) { overlay->hide(); overlay->close(); overlay->deleteLater(); }
-        if (panel)   { panel->hide();   panel->close();   panel->deleteLater(); }
+    QTimer::singleShot(0, ctx, [panel]() {
+        panel->hide(); panel->close(); panel->deleteLater();
     });
 }
 

@@ -8,14 +8,11 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QLineEdit>
-#include <QComboBox>
 #include <QPushButton>
 class QTableWidget;  // 前置声明：仅指针使用，降低编译耦合
 #include <QLabel>
 #include <QDialog>
 #include <QFrame>
-#include <QCheckBox>
-#include <QPair>
 
 class SoftKeyboard;
 class NumKeypad;
@@ -49,6 +46,9 @@ private slots:
     void onPrevPage();
     void onNextPage();
     void onToggleUserStatus(int userId);  // 禁用/启用用户
+    void onDeleteUser(int userId);  // 删除用户（软删除）
+    /** 接收主窗口登录用户信息，记录当前登录用户ID */
+    void onUserLoggedIn(const QJsonObject& user);
     /** 编辑对话框内一键重置口令为初始密码 */
     void onResetPwdInDialog();
     /** 编辑对话框内人脸录入/查看：未录入打开采集流程，已录入打开查看与清除 */
@@ -59,19 +59,13 @@ private slots:
     void updateRoleBtnStyles();
   // 初始化用户对话框（仅创建控件，不弹窗），供onAddUser/onEditUser复用
     void createUserDialog();
-    /** 部门筛选相关 */
-    void onDeptFilterClicked();
-    void onClearDepts();
-    void onConfirmDepts();
     /** 人脸录入相关 */
     void onFaceEnroll(int userId);
-    void onFaceEnrolledClick(int userId, const QString& realName, const QString& workNo);
+    void onFaceEnrolledClick(int userId, const QString& realName);
 
 private:
     void setupUI();
     void loadUsers();
-    /** 从DB动态加载部门列表，失败降级硬编码(沿用Web版loadDepartments策略) */
-    void loadDepartments();
 
     /** 人脸录入对话框构建与状态机（ctx聚合本次会话全部控件与采集状态） */
     void buildFaceEnrollHeader(const User& user, QVBoxLayout* cl);
@@ -87,11 +81,6 @@ private:
     // 搜索筛选
     QLineEdit* m_searchEdit;
     QPushButton* m_searchKeyboardBtn = nullptr;  // 搜索框⌨按钮
-    QPushButton* m_deptFilterBtn;  // 部门多选按钮
-    // 动态部门列表(从DB加载,沿用Web版departmentOptions)
-    QStringList m_departmentOptions;
-    QDialog* m_deptPopup = nullptr;  // QFrame→QDialog修复checkbox选不中问题
-    QList<QPair<QString, QCheckBox*>> m_deptCheckBoxes;  // 部门复选框列表
     SingleSelectFilter* m_roleFilter;  // CheckBox样式单选组件
     QPushButton* m_searchBtn;
     QPushButton* m_resetBtn;
@@ -115,15 +104,13 @@ private:
     QPushButton* m_dlgResetPwdBtn = nullptr;  // 编辑态显示的一键重置口令按钮
     QPushButton* m_dlgFaceBtn = nullptr;      // 编辑态的人脸录入/查看按钮
     bool m_dlgFaceEnrolled = false;           // 当前编辑用户是否已录入人脸
-    QLineEdit* m_dlgWorkNo = nullptr;
-    // 角色为按钮组（3选1：普通用户/管理用户/管理员，风格统一）
+    // 角色为按钮组（2选1：普通用户/管理员）
     QPushButton* m_dlgRoleBtn1 = nullptr;  // 普通用户
     QPushButton* m_dlgRoleBtn2 = nullptr;  // 管理员
-    QPushButton* m_dlgRoleBtn3 = nullptr;  // 管理用户（管理员+普通用户双重身份）
-    int m_dlgRoleMode = 0;  // 0=普通用户, 1=管理员, 2=管理用户
-    QComboBox* m_dlgDept = nullptr;  // 部门保留下拉框（动态数据+可编辑）
+    int m_dlgRoleMode = 0;  // 0=普通用户, 1=管理员
     QPushButton* m_dlgSaveBtn = nullptr;
     int m_editUserId = 0;
+    int m_currentUserId = 0;  // 当前登录用户ID，禁止删除自身
 
     // 字母软键盘(搜索/用户名输入)
     SoftKeyboard* m_softKeyboard = nullptr;

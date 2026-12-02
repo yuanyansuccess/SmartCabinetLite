@@ -18,14 +18,13 @@ struct BorrowRecord {
     QDateTime actualReturnTime;
     QString status;            // borrowing/returned/overdue
     QString borrowReason;
+    QString purposeType;       // 用途：borrow/quality/damage（用户在借还清单页打标）
     QString remark;
     QDateTime createdAt;
 
     // 关联展示字段
     QString userName;
     QString realName;
-    QString workNo;
-    QString department;
     QString toolCode;
     QString toolName;
     QString toolSpec;

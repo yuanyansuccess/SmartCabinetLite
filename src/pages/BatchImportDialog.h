@@ -4,7 +4,7 @@
  * @author 袁燕
  * @date 2026-06-26
  * @说明 美观的圆角模态对话框，支持：
- *   1) 下载CSV模板（工号/姓名/部门/角色/状态）
+ *   1) 下载CSV模板（姓名/角色/状态）
  *   2) 上传已编辑的Excel/CSV文件
  *   3) 模板格式校验 + 逐行数据校验
  *   4) 批量入库并刷新用户列表
@@ -24,9 +24,7 @@
 #include <QMap>
 
 struct ImportRow {
-    QString workNo;      // 工号
-    QString realName;    // 姓名
-    QString department;  // 部门
+    QString realName;    // 姓名（登录账号）
     QString role;        // 角色 (管理员/普通用户)
     QString status;      // 状态 (启用/禁用)
     int     lineNumber = 0;  // Excel行号(用于报错定位)
@@ -62,9 +60,6 @@ private:
     /** 生成CSV模板文件（UTF-8 BOM，Excel/WPS兼容） */
     bool generateTemplate(const QString& filePath);
 
-    // 查询数据库已存在的CF+数字格式工号，返回下一个可用工号
-    QString generateNextWorkNo() const;
-
     /** 解析文件并校验格式 */
     ImportResult parseExcel(const QString& filePath);
 
@@ -83,7 +78,6 @@ private:
     // 数据
     QString          m_filePath;
     QList<ImportRow> m_parsedRows;
-    QStringList      m_validDepartments;  // 部门表中的有效部门名称，导入时逐行校验
 
     // 模板列名（不含人脸录入）
     static const QStringList TEMPLATE_HEADERS;

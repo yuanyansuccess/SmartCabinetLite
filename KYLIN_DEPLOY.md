@@ -18,7 +18,7 @@
 
 **重要事实（先看，避免踩坑）**：
 - 本软件**只使用 MySQL 数据库**，没有 SQLite，也没有“离线 SQLite”模式。必须有一台 MySQL 数据库（可以是柜机本机装的，也可以是局域网内的一台服务器）。
-- 程序**第一次启动会自动建表并写入初始数据**（默认管理员账号：`CF001` / 密码 `123456`），所以你**不需要**手动建库建表。
+- 数据库通过恢复标准库备份完成初始化（默认管理员姓名按库中 `real_name`，初始密码 `123456`），程序不再自动建表或写入初始数据。
 - 人脸识别功能依赖两层服务：Node.js 服务 `tools/face-recognition`（8089 端口，负责人脸检测与 68 点定位）会调用 **512 维引擎** `tools/face-recognition-512`（Python + InsightFace，8090 端口，提供特征向量）。部署时这两个目录**都**必须跟着程序一起拷过去，且柜机需装 **Node.js 16+ 与 Python 3.9+（含 insightface 等依赖）**，否则刷脸登录和人脸录入都用不了。
 - 数据库默认连接参数（在 `src/common/Constants.h` 里）：主机 `127.0.0.1`、端口 `3306`、库名 `smart_cabinet`、用户 `root`、密码 `root`。如果你的 MySQL 不是这个，请改 `Constants.h` 后重新编译，或在程序“系统设置”里改。
 
@@ -182,7 +182,7 @@ CREATE DATABASE IF NOT EXISTS smart_cabinet DEFAULT CHARSET utf8mb4;
 cd /opt/smartcabinet
 ./start.sh
 ```
-首次启动会看到日志里出现 “Schema initialized ... Default admin: CF001 / 123456”，说明数据库已自动初始化完成。
+启动日志显示数据库连接成功即表示库已就绪；默认管理员姓名按库中 `real_name`，初始密码为 `123456`。
 
 ### 6.4 设置开机自启（可选）
 把 `install-kylin-arm64/smartcabinet.service` 复制到 `/etc/systemd/system/`，然后：
@@ -306,7 +306,7 @@ A：USB 触屏需 `apt-get install libts-dev tslib`，并设置 `export QT_QPA_E
 | 库名 | smart_cabinet | `DB_NAME` |
 | 用户 | root | `DB_USER` |
 | 密码 | root | `DB_PASS` |
-| 默认管理员 | CF001 / 123456 | 程序首次启动自动播种 |
+| 默认管理员 | 姓名按库中 real_name / 123456 | 从标准库备份恢复 |
 
 ## 附录 B：技术支持
 - 作者：袁燕

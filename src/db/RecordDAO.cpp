@@ -8,8 +8,10 @@
 #include "common/PositionFormatter.h"
 #include <QSqlQuery>
 #include <QSqlError>
+#include <QStringList>
 #include <QDebug>
 #include "common/Constants.h"
+#include "common/StatusValues.h"   // 借用用途取值校验（borrow/quality/damage）
 #include "common/StatusDisplay.h"  // 入库记录查询按操作类型枚举取值（checkin/misplaced）
 #include <functional>
 
@@ -26,7 +28,7 @@ const char* const BORROW_RECORD_ORDER =
 // 改列时只改这一处，避免漏改一处造成字段错位
 const char* const BORROW_RECORD_SELECT =
     "SELECT r.borrow_time, r.expected_return_time, r.borrow_qty, r.borrow_reason, "
-    "r.status, r.actual_return_time, u.real_name AS user_name, u.work_no AS user_work_no "
+    "r.purpose_type, r.status, r.actual_return_time, u.real_name AS user_name "
     "FROM tool_borrow_record r "
     "LEFT JOIN sys_user u ON r.user_id = u.user_id ";
 
@@ -42,10 +44,10 @@ QJsonObject borrowRecordRowFromQuery(const QSqlQuery& query)
     item["expectedReturnTime"] = query.value("expected_return_time").toString();
     item["borrowQty"]         = query.value("borrow_qty").toInt();
     item["borrowReason"]      = query.value("borrow_reason").toString();
+    item["purposeType"]       = query.value("purpose_type").toString();
     item["status"]            = query.value("status").toString();
     item["actualReturnTime"]  = query.value("actual_return_time").toString();
     item["userName"]          = query.value("user_name").toString();
-    item["userWorkNo"]        = query.value("user_work_no").toString();
     return item;
 }
 }
@@ -70,12 +72,11 @@ BorrowRecord RecordDAO::borrowFromQuery(const QSqlQuery& q) {
     r.actualReturnTime= q.value("actual_return_time").toDateTime();
     r.status          = q.value("status").toString();
     r.borrowReason    = q.value("borrow_reason").toString();
+    r.purposeType     = q.value("purpose_type").toString();
     r.remark          = q.value("remark").toString();
     r.createdAt       = q.value("created_at").toDateTime();
     r.userName        = q.value("username").toString();
     r.realName        = q.value("real_name").toString();
-    r.workNo          = q.value("work_no").toString();
-    r.department      = q.value("department").toString();
     r.toolCode        = q.value("tool_code").toString();
     r.toolName        = q.value("tool_name").toString();
     r.toolSpec        = q.value("spec").toString();
@@ -95,13 +96,15 @@ int RecordDAO::insert(const QJsonObject& record) {
     QSqlDatabase db = getDb(); QSqlQuery q(db);
     // 增加 mapping_id 字段，记录借用的位置
     q.prepare("INSERT INTO tool_borrow_record (flow_no, tool_id, user_id, borrow_qty, "
-              "borrow_reason, expected_return_time, remark, status, mapping_id) "
-              "VALUES (:fn,:tid,:uid,:qty,:reason,:ert,:rmk,:st,:mid)");
+              "borrow_reason, purpose_type, expected_return_time, remark, status, mapping_id) "
+              "VALUES (:fn,:tid,:uid,:qty,:reason,:purpose,:ert,:rmk,:st,:mid)");
     q.bindValue(":fn", record["flowNo"].toString());
     q.bindValue(":tid", record["toolId"].toInt());
     q.bindValue(":uid", record["userId"].toInt());
     q.bindValue(":qty", record["borrowQty"].toInt(record["quantity"].toInt(1)));
     q.bindValue(":reason", record["borrowReason"].toString(record["purpose"].toString("")));
+    const QString purpose = record["purposeType"].toString();
+    q.bindValue(":purpose", SC::isPurposeValid(purpose) ? purpose : SC::PURPOSE_BORROW);
     q.bindValue(":ert", record["expectedReturnTime"].toString(""));
     q.bindValue(":rmk", record["remark"].toString(""));
     q.bindValue(":st", record["status"].toString(SC::RECORD_BORROWING));
@@ -151,7 +154,21 @@ QJsonObject RecordDAO::findAll(int userId, int toolId, const QString& status,
     QStringList conditions; QMap<QString, QVariant> binds;
     if (userId > 0) { conditions << "r.user_id=:uid"; binds[":uid"] = userId; }
     if (toolId > 0) { conditions << "r.tool_id=:tid"; binds[":tid"] = toolId; }
-    if (!status.isEmpty()) { conditions << "r.status=:st"; binds[":st"] = status; }
+    if (!status.isEmpty()) {
+        // 逗号分隔表示多状态（如借用中+已逾期）：展开为 IN 查询，单一状态仍用等值匹配
+        if (status.contains(QLatin1Char(','))) {
+            const QStringList statusList = status.split(',', Qt::SkipEmptyParts);
+            QStringList marks;
+            for (int i = 0; i < statusList.size(); ++i) {
+                const QString key = QStringLiteral(":st%1").arg(i);
+                marks << key;
+                binds[key] = statusList.at(i).trimmed();
+            }
+            conditions << QStringLiteral("r.status IN (%1)").arg(marks.join(QLatin1Char(',')));
+        } else {
+            conditions << "r.status=:st"; binds[":st"] = status;
+        }
+    }
     if (!startDate.isEmpty()) { conditions << "r.borrow_time>=:sd"; binds[":sd"] = startDate; }
     if (!endDate.isEmpty()) { conditions << "r.borrow_time<=:ed"; binds[":ed"] = endDate; }
     QString where = conditions.isEmpty() ? "1=1" : conditions.join(" AND ");
@@ -165,7 +182,7 @@ QJsonObject RecordDAO::findAll(int userId, int toolId, const QString& status,
     dq.prepare(
         "SELECT r.record_id, r.flow_no, r.tool_id, r.user_id, r.borrow_qty, r.borrow_reason, "
         "r.borrow_time, r.expected_return_time, r.actual_return_time, r.status, r.operator_id, "
-        "r.remark, r.created_at, r.mapping_id, u.real_name AS user_name, u.work_no AS user_work_no, "
+        "r.remark, r.created_at, r.mapping_id, u.real_name AS user_name, "
         "ti.tool_name, ti.tool_code, "
         // 位置优先从映射表取（位置维度借用记录的位置）
         "mpm.layer AS mpm_layer, mpm.position AS mpm_pos, mpm_cb.cabinet_name AS mpm_cab_name, "
@@ -194,7 +211,6 @@ QJsonObject RecordDAO::findAll(int userId, int toolId, const QString& status,
         item["toolCode"] = dq.value("tool_code").toString();
         item["userId"] = dq.value("user_id").toInt();
         item["userName"] = dq.value("user_name").toString();
-        item["userWorkNo"] = dq.value("user_work_no").toString();
         item["borrowQty"] = dq.value("borrow_qty").toInt();
         item["borrowReason"] = dq.value("borrow_reason").toString();
         item["borrowTime"] = dq.value("borrow_time").toString();
@@ -384,6 +400,36 @@ QList<BorrowRecord> RecordDAO::findBorrowsByUser(int userId, int limit) {
 }
 
 /**
+ * @brief 按用途查询借用记录（工具报损查询页用）
+ * @param purpose 用途取值（borrow/quality/damage）
+ * @param limit 最多返回条数
+ * @return 匹配用途的借用记录列表，按借用时间倒序
+ */
+QList<BorrowRecord> RecordDAO::findBorrowsByPurpose(const QString& purpose, int limit) {
+    QList<BorrowRecord> list;
+    QSqlQuery q = query("SELECT br.*, u.username, u.real_name, ti.tool_code, ti.tool_name, ti.spec "
+                         "FROM tool_borrow_record br "
+                         "LEFT JOIN sys_user u ON br.user_id=u.user_id "
+                         "LEFT JOIN tool_info ti ON br.tool_id=ti.tool_id "
+                         "WHERE br.purpose_type = ? ORDER BY br.borrow_time DESC LIMIT ?",
+                         {purpose, limit});
+    while (q.next()) list.append(borrowFromQuery(q));
+    return list;
+}
+
+/**
+ * @brief 判断用户是否仍有未归还工具（借用中/已逾期；出库 checked_out 不计）
+ * @param userId 用户ID
+ * @return true=存在未归还的借用记录
+ */
+bool RecordDAO::hasActiveBorrowsByUser(int userId) {
+    QSqlQuery q = query("SELECT 1 FROM tool_borrow_record "
+                        "WHERE user_id = ? AND status IN (?, ?) LIMIT 1",
+                        {userId, SC::RECORD_BORROWING, SC::RECORD_OVERDUE});
+    return q.next();
+}
+
+/**
  * @brief 通过借用记录ID查询关联工具信息
  * @param recordId 借用记录ID
  * @return 对象含 toolId/toolCode；记录不存在时字段为空
@@ -497,14 +543,13 @@ QJsonObject RecordDAO::findOperationLogsByType(const QString& operationType, int
         r["toolId"]    = q.value(2).toInt();
         r["toolCode"]  = q.value(3).toString();
         r["realName"]  = q.value(4).toString();
-        r["workNo"]    = q.value(5).toString();
         return r;
     };
     return pagedOperationLogs(db,
         "SELECT COUNT(*) FROM sys_operation_log WHERE operation_type=?",
         { operationType },
         "SELECT log.created_at, log.content, log.target_id, "
-        "       t.tool_code, u.real_name, u.work_no "
+        "       t.tool_code, u.real_name "
         "FROM sys_operation_log log "
         "LEFT JOIN sys_user u ON log.user_id = u.user_id "
         "LEFT JOIN tool_info t ON t.tool_code = log.target_id "
@@ -530,14 +575,13 @@ QJsonObject RecordDAO::findOperationLogsAll(int page, int pageSize)
         r["type"]      = q.value(1).toString();
         r["content"]   = q.value(2).toString();
         r["realName"]  = q.value(3).toString();
-        r["workNo"]    = q.value(4).toString();
         return r;
     };
     return pagedOperationLogs(db,
         "SELECT COUNT(*) FROM sys_operation_log",
         {},
         "SELECT log.created_at, log.operation_type, log.content, "
-        "       u.real_name, u.work_no "
+        "       u.real_name "
         "FROM sys_operation_log log "
         "LEFT JOIN sys_user u ON log.user_id = u.user_id "
         "ORDER BY log.created_at DESC "
@@ -565,23 +609,22 @@ QJsonObject RecordDAO::findCheckinLogs(int page, int pageSize)
         r["content"]    = q.value(1).toString();
         r["targetId"]   = q.value(2).toString();
         r["realName"]   = q.value(3).toString();
-        r["workNo"]     = q.value(4).toString();
-        r["tiCabId"]    = q.value(5).toInt();
-        r["tiCabName"]  = q.value(6).toString();
-        r["tiLayer"]    = q.value(7).toString();
-        r["tiPos"]      = q.value(8).toString();
-        r["mpmCabId"]   = q.value(9).toInt();
-        r["mpmCabName"] = q.value(10).toString();
-        r["mpmLayer"]   = q.value(11).toString();
-        r["mpmPos"]     = q.value(12).toString();
-        r["opType"]     = q.value(13).toString();
+        r["tiCabId"]    = q.value(4).toInt();
+        r["tiCabName"]  = q.value(5).toString();
+        r["tiLayer"]    = q.value(6).toString();
+        r["tiPos"]      = q.value(7).toString();
+        r["mpmCabId"]   = q.value(8).toInt();
+        r["mpmCabName"] = q.value(9).toString();
+        r["mpmLayer"]   = q.value(10).toString();
+        r["mpmPos"]     = q.value(11).toString();
+        r["opType"]     = q.value(12).toString();
         return r;
     };
     return pagedOperationLogs(db,
         "SELECT COUNT(*) FROM sys_operation_log WHERE operation_type IN (?,?)",
         { checkinType, misplacedType },
         "SELECT log.created_at, log.content, log.target_id, "
-        "       u.real_name, u.work_no, "
+        "       u.real_name, "
         "       mpm.cabinet_id  AS ti_cab_id, "
         "       cb.cabinet_name AS ti_cab_name, "
         "       mpm.layer       AS ti_layer, "
@@ -611,11 +654,11 @@ QJsonObject RecordDAO::findCheckinLogs(int page, int pageSize)
 /**
  * @brief 汇总台账统计数据（LedgerStatsPage数据源）
  * @return totalBorrows/totalReturns/currentBorrowed/overdueCount/activeUsers
- *         + categoryStats（按品类件数）+ departmentStats（按部门）
+ *         + categoryStats（按品类件数）
  */
 QJsonObject RecordDAO::getLedgerStats() {
     // 字段名与LedgerStatsPage期望一致：
-    // totalBorrows(复数)/totalReturns(复数)/currentBorrowed/overdueCount/categoryStats/departmentStats
+    // totalBorrows(复数)/totalReturns(复数)/currentBorrowed/overdueCount/categoryStats
     // 同时提供 totalBorrow/totalReturn/activeUsers，供既有页面读取
     QJsonObject s;
     QSqlDatabase db = getDb();
@@ -689,33 +732,6 @@ QJsonObject RecordDAO::getLedgerStats() {
         }
     }
     s["categoryStats"] = categoryStats;
-
-    // 部门统计：JOIN tool_borrow_record + sys_user
-    QJsonArray deptStats;
-    {
-        QSqlQuery q(db);
-        if (q.exec(
-            "SELECT COALESCE(d.dept_name, '未分配') AS department, "
-            "  COUNT(r.record_id) AS borrowCount, "
-            "  SUM(CASE WHEN r.status='overdue' THEN 1 ELSE 0 END) AS overdueCount "
-            "FROM tool_borrow_record r "
-            "LEFT JOIN sys_user u ON r.user_id = u.user_id "
-            "LEFT JOIN sys_department d ON u.dept_id = d.dept_id "
-            "GROUP BY d.dept_name "
-            "ORDER BY borrowCount DESC")) {
-            while (q.next()) {
-                QJsonObject ds;
-                int borrowC  = q.value("borrowCount").toInt();
-                int overdueC = q.value("overdueCount").toInt();
-                ds["department"]  = q.value("department").toString();
-                ds["borrowCount"] = borrowC;
-                ds["overdueCount"] = overdueC;
-                ds["overdueRate"]  = (borrowC > 0) ? (double)overdueC / borrowC : 0.0;
-                deptStats.append(ds);
-            }
-        }
-    }
-    s["departmentStats"] = deptStats;
 
     return s;
 }

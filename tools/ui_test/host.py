@@ -1,6 +1,6 @@
 """上位机（QtSmartCabinet）控制器：启动、登录、导航到出入库流程。
 
-登录方式：按真人操作路径在界面上点击"使用账号密码登录"，再用软键盘输入工号与口令，
+登录方式：按真人操作路径在界面上点击"使用账号密码登录"，再用软键盘输入姓名与口令，
           全程不依赖生产程序里的任何测试开关（生产程序不提供测试入口）。
 
 注意：上位机为全屏触屏程序，所有点击均基于控件名/坐标，与窗口位置无关。
@@ -38,14 +38,19 @@ class Host:
         return self
 
     # ---------- 登录 ----------
-    def login_keypad(self, work_no, password):
-        """在界面上用软键盘输入工号与口令登录（与人工操作路径一致）。"""
+    def login_keypad(self, username, password):
+        """姓名下拉框选择用户 + 数字软键盘输入口令登录（与人工操作路径一致）。"""
         self.app.click_button("使用账号密码登录", substring=True)
         time.sleep(1.0)
-        # 点击用户名输入框（首个可见 Edit），弹出软键盘
-        self._type_keypad(work_no)
-        # 切到密码后再次弹键盘
-        self._type_keypad(password, expect_switch=True)
+        # 姓名为 QComboBox 下拉：按 objectName=userCombo 选中目标用户
+        self.app.set_combo("userCombo", username)
+        time.sleep(0.5)
+        # 点击密码框唤起数字键盘（页面此时唯一可见 Edit 即密码框）
+        pwd_edit = self.app._spec().child_window(control_type="Edit", found_index=0)
+        pwd_edit.wait("exists visible", timeout=5)
+        pwd_edit.click_input()
+        time.sleep(0.8)
+        self._type_keypad(password)
         return self.wait_home(timeout=10)
 
     def _type_keypad(self, text, expect_switch=False):

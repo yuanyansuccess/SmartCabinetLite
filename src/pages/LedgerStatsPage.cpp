@@ -52,7 +52,6 @@ void LedgerStatsPage::setupUI() {
     // 桥接.ui控件（业务逻辑沿用m_成员，零改动）
     m_exportLedgerBtn = ui->exportLedgerBtn;
     m_categoryTable = ui->categoryTable;
-    m_deptTable = ui->deptTable;
     connect(m_exportLedgerBtn, &QPushButton::clicked, this, &LedgerStatsPage::onExportLedger);
 
     // 人员批量导入：模板下载 → Excel上传 → 校验 → 批量入库；
@@ -108,8 +107,6 @@ void LedgerStatsPage::setupUI() {
     ui->filterSlot->setVisible(false);       // 统计周期筛选组件槽位
     ui->catTitle->setVisible(false);         // "工具分类统计"标题
     ui->categoryTable->setVisible(false);    // 工具分类统计表
-    ui->deptTitle->setVisible(false);        // "部门借用统计"标题
-    ui->deptTable->setVisible(false);        // 部门借用统计表
 
     // ── 4个导出/导入按钮：尺寸、样式与首页菜单卡片一致，整体在页面居中 ──
     // 从标题栏移除按钮（标题栏仅留"导入导出"标题），改为下方居中网格
@@ -225,20 +222,6 @@ void LedgerStatsPage::loadStats() {
         m_categoryTable->setItem(i, 3, new QTableWidgetItem(QString::number(cs["availableCount"].toInt())));
     }
 
-    // 部门统计
-    QJsonArray deptStats = stats["departmentStats"].toArray();
-    m_deptTable->setRowCount(deptStats.size());
-    for (int i = 0; i < deptStats.size(); ++i) {
-        QJsonObject ds = deptStats[i].toObject();
-        m_deptTable->setItem(i, 0, new QTableWidgetItem(ds["department"].toString()));
-        m_deptTable->setItem(i, 1, new QTableWidgetItem(QString::number(ds["borrowCount"].toInt())));
-        m_deptTable->setItem(i, 2, new QTableWidgetItem(QString::number(ds["overdueCount"].toInt())));
-        double overdueRate = ds["overdueRate"].toDouble();
-        auto* rateItem = new QTableWidgetItem(QString::number(overdueRate * 100, 'f', 1) + "%");
-        rateItem->setForeground(overdueRate > 0.3 ? QColor(StyleHelper::dangerColor()) :
-                                overdueRate > 0.1 ? QColor(StyleHelper::warningColor()) : QColor(StyleHelper::successColor()));
-        m_deptTable->setItem(i, 3, rateItem);
-    }
 }
 
 /**
@@ -306,19 +289,6 @@ QString LedgerStatsPage::generateCSV() {
             .arg(cs["availableCount"].toInt());
     }
 
-    // 部门统计
-    ts << QStringLiteral("\n=== 部门借用统计 ===\n");
-    ts << QStringLiteral("部门,借用次数,逾期次数,逾期率\n");
-    QJsonArray deptStats = stats["departmentStats"].toArray();
-    for (int i = 0; i < deptStats.size(); ++i) {
-        QJsonObject ds = deptStats[i].toObject();
-        double overdueRate = ds["overdueRate"].toDouble();
-        ts << QStringLiteral("%1,%2,%3,%4%\n")
-            .arg(ds["department"].toString())
-            .arg(ds["borrowCount"].toInt())
-            .arg(ds["overdueCount"].toInt())
-            .arg(QString::number(overdueRate * 100, 'f', 1));
-    }
 
     // 导出信息
     ts << QStringLiteral("\n=== 导出信息 ===\n");

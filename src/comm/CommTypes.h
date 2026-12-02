@@ -61,6 +61,16 @@ struct CloseResult {
     QString message;          // 关柜失败原因（人读，success=false 时有效）
 };
 
+// ---------- light_ack：柜内照明控制结果（灯光控制帧，由 IO 板执行、边缘机同一TCP通道代答） ----------
+// 一键清理流程用：不开柜门，只开灯照亮柜内供摄像头识别，收到成功回执后再请求识别清单。
+// 请求帧 light_req：type / request_id / timestamp / action（on 开灯、off 关灯）。
+// 应答帧 light_ack：type / request_id / result（1 成功、0 失败）/ message（失败原因）。
+struct LightResult {
+    QString requestId;   // 与灯光请求配对
+    bool    success = false;  // true=IO 板已执行开灯/关灯
+    QString message;      // 失败原因（人读，success=false 时有效）
+};
+
 // ---------- periodic：周期帧（边缘机健康状态） ----------
 struct CameraStatusItem {
     QString cameraId;      // CAM1

@@ -22,7 +22,7 @@
 #include <QMouseEvent>
 #include <QDateTime>
 #include <QDebug>
-#include <QRegularExpression>  // 工号纯数字校验
+#include <QRegularExpression>
 #include <QPixmap>
 #include <QCoreApplication>
 #include <QNetworkAccessManager>
@@ -407,10 +407,8 @@ void LoginPage::doLocalFaceVerify(const QString& descriptor, double quality) {
         resp["userId"] = result.userId;
         resp["username"] = result.username;
         resp["userName"] = result.realName;
-        resp["work_no"] = result.workNo;
-        resp["department"] = result.department;
         resp["similarity"] = result.similarity * 100.0;
-        resp["role"] = result.role.isEmpty() ? SC::ROLE_USER : result.role;  // 从DB读取真实角色，不硬编码SC::ROLE_USER
+        resp["role"] = result.role;  // 角色取自数据库记录，为空时不补默认值，交由登录分流按普通用户收敛并告警
         resp["mustChangePwd"] = result.mustChangePwd;  // 强制改密标志，刷脸与账密登录保持一致
         resp["token"] = QString::number(QDateTime::currentSecsSinceEpoch());
         handleFaceSuccess(resp);
@@ -471,13 +469,9 @@ void LoginPage::handleFaceSuccess(const QJsonObject& resp) {
     m_successBox->setVisible(true);
 
     QString realName = resp["userName"].toString();
-    QString workNo = resp["work_no"].toString();
-    QString department = resp["department"].toString();
     double similarityPct = resp["similarity"].toDouble(0);
 
     m_successName->setText(realName);
-    m_successWorkNo->setText(workNo);
-    m_successDept->setText(department);
     m_successTime->setText(QDateTime::currentDateTime().toString(SC::TIMESTAMP_FORMAT));
     m_successSimilarity->setText(QString("%1%").arg(QString::number(similarityPct, 'f', 1)));
     m_subtitleLabel->setText(QStringLiteral("身份验证通过"));
@@ -487,8 +481,6 @@ void LoginPage::handleFaceSuccess(const QJsonObject& resp) {
     user["userId"] = resp["userId"].toInt();
     user["username"] = resp["username"].toString();
     user["realName"] = realName;
-    user["workNo"] = workNo;
-    user["department"] = department;
     user["role"] = resp["role"].toString();
     user["mustChangePwd"] = resp["mustChangePwd"].toInt();
     user["token"] = resp["token"].toString();

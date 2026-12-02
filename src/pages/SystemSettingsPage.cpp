@@ -82,8 +82,7 @@ void SystemSettingsPage::setupUI() {
     tabBar->setContentsMargins(5, 5, 5, 5);
 
     QStringList tabLabels = {QStringLiteral("网络配置"), QStringLiteral("告警参数"),
-                            QStringLiteral("借还设置"), QStringLiteral("任务配置"),
-                            QStringLiteral("备份管理")};
+                            QStringLiteral("借还设置"), QStringLiteral("备份管理")};
     m_tabLabels.clear();
     for (int i = 0; i < tabLabels.size(); ++i) {
         auto* tab = new QLabel(tabLabels[i]);
@@ -107,8 +106,6 @@ void SystemSettingsPage::setupUI() {
     m_stackedWidget->addWidget(m_networkPanel = createNetworkPanel());
     m_stackedWidget->addWidget(createAlertPanel());
     m_stackedWidget->addWidget(createBorrowPanel());
-    // 任务配置面板：数据来自数据库，面板构造时立即加载
-    m_stackedWidget->addWidget(createTaskConfigPanel());
     // 备份面板内容多，用QScrollArea包裹
     auto* backupScroll = new QScrollArea();
     backupScroll->setWidgetResizable(true);
@@ -333,12 +330,6 @@ QWidget* SystemSettingsPage::createAlertPanel() {
  * @brief SystemSettingsPage::refresh 的业务实现
  */
 void SystemSettingsPage::refresh() {
-    // 任务配置面板数据来自数据库：进入页面时刷新任务类型与工具清单，
-    // 保证其他入口（如借用页推荐）改动后本页看到的是最新配置
-    loadTaskTypes();
-    if (m_taskTypeCombo && m_taskTypeCombo->count() > 0) {
-        loadTaskTools(m_taskTypeCombo->currentData().toInt());
-    }
 }
 
 /**
