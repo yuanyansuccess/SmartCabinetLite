@@ -80,10 +80,10 @@ void MaintenanceDialog::setupUI() {
     m_systemAlertPage->setUser(m_user);
     m_tabWidget->addTab(m_systemAlertPage, QStringLiteral("系统告警"));
 
-    m_operationAlertPage = new AlertLogsPage(m_tabWidget);
-    m_operationAlertPage->setCategory(AlertLogsPage::Category::Operation);
-    m_operationAlertPage->setUser(m_user);
-    m_tabWidget->addTab(m_operationAlertPage, QStringLiteral("操作告警"));
+    //m_operationAlertPage = new AlertLogsPage(m_tabWidget);
+    //m_operationAlertPage->setCategory(AlertLogsPage::Category::Operation);
+    //m_operationAlertPage->setUser(m_user);
+    //m_tabWidget->addTab(m_operationAlertPage, QStringLiteral("操作告警"));
 
     auto* helpPage = new QWidget(m_tabWidget);
     auto* helpLayout = new QVBoxLayout(helpPage);

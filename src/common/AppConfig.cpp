@@ -102,7 +102,7 @@ void AppConfig::createDefaultIni(const QString& path) {
     content += "\n";
     content += "[Backup]\n";
     content += "auto_enabled=" + QString(SC::BACKUP_AUTO_ENABLED ? "true" : "false") + "\n";
-    content += "period=" + QString::number(SC::BACKUP_PERIOD) + "\n";
+    content += "period_days=" + QString::number(SC::BACKUP_PERIOD) + "\n";
     content += "path=" + SC::defaultBackupPath() + "\n";
     content += "last_backup_date=\n";  // 上次成功备份日期，空=从未备份（自动备份按周期去重用）
 
@@ -236,12 +236,23 @@ void AppConfig::setBorrowReturnBuffer(int v)          { QMutexLocker l(&m_mutex)
  * @brief 设置是否允许手动开锁
  */
 
-int AppConfig::borrowBrightness() const     { QMutexLocker l(&m_mutex); return m_settings->value("Borrow/brightness",       SC::BORROW_BRIGHTNESS).toInt(); }
 /**
- * @brief 设置借用亮度
- * @param v 亮度值，范围 0~100
+ * @brief 读取屏幕亮度百分比，越界时回退默认值
+ * @return 亮度百分比，范围 30~100
  */
-void AppConfig::setBorrowBrightness(int v)            { QMutexLocker l(&m_mutex); m_settings->setValue("Borrow/brightness", v); }
+int AppConfig::borrowBrightness() const {
+    QMutexLocker l(&m_mutex);
+    const int value = m_settings->value("Borrow/brightness", SC::BORROW_BRIGHTNESS).toInt();
+    return qBound(SC::BRIGHTNESS_MIN_PERCENT, value, SC::BRIGHTNESS_MAX_PERCENT);
+}
+/**
+ * @brief 设置屏幕亮度
+ * @param v 亮度百分比，钳制到 30~100
+ */
+void AppConfig::setBorrowBrightness(int v) {
+    QMutexLocker l(&m_mutex);
+    m_settings->setValue("Borrow/brightness", qBound(SC::BRIGHTNESS_MIN_PERCENT, v, SC::BRIGHTNESS_MAX_PERCENT));
+}
 
 // ═══════════════════════════════════════════════
 // 备份配置
@@ -252,12 +263,29 @@ bool AppConfig::backupAutoEnabled() const  { QMutexLocker l(&m_mutex); return m_
  * @param v true 启用定时自动备份，false 关闭
  */
 void AppConfig::setBackupAutoEnabled(bool v)       { QMutexLocker l(&m_mutex); m_settings->setValue("Backup/auto_enabled", v); }
-int AppConfig::backupPeriod() const        { QMutexLocker l(&m_mutex); return m_settings->value("Backup/period",       SC::BACKUP_PERIOD).toInt(); }
 /**
- * @brief 设置备份周期
- * @param v 自动备份周期值（单位以备份策略为准）
+ * @brief 读取自动备份周期（天）
+ * @return 距上次备份的天数；新键 period_days 优先，旧配置按旧语义折算
  */
-void AppConfig::setBackupPeriod(int v)             { QMutexLocker l(&m_mutex); m_settings->setValue("Backup/period", v); }
+int AppConfig::backupPeriod() const {
+    QMutexLocker l(&m_mutex);
+    if (m_settings->contains("Backup/period_days")) {
+        const int days = m_settings->value("Backup/period_days").toInt();
+        return qBound(SC::BACKUP_PERIOD_MIN_DAYS, days, SC::BACKUP_PERIOD_MAX_DAYS);
+    }
+    // 未升级的旧配置只有三种取值：0 按每天处理，其余按每 7 天处理
+    const int legacy = m_settings->value("Backup/period", SC::BACKUP_PERIOD).toInt();
+    return legacy == 0 ? 1 : 7;
+}
+/**
+ * @brief 设置自动备份周期（天）
+ * @param v 距上次备份的天数，钳制到 1~365
+ */
+void AppConfig::setBackupPeriod(int v) {
+    QMutexLocker l(&m_mutex);
+    m_settings->setValue("Backup/period_days",
+                         qBound(SC::BACKUP_PERIOD_MIN_DAYS, v, SC::BACKUP_PERIOD_MAX_DAYS));
+}
 QString AppConfig::backupPath() const      { QMutexLocker l(&m_mutex); return m_settings->value("Backup/path",         SC::defaultBackupPath()).toString(); }
 
 /**

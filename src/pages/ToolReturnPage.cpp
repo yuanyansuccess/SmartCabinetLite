@@ -492,7 +492,8 @@ void ToolReturnPage::showReturnErrorDialog() {
         }
         AlertService alertSvc;
         alertSvc.recordVerifyAlert(m_user["userId"].toInt(), alertToolId,
-            QStringLiteral("工具核对异常：%1位置工具未正确放入柜位，用户忽略告警或倒计时超时").arg(firstPosition));
+            QStringLiteral("工具核对异常：%1位置工具未正确放入柜位，用户忽略告警或倒计时超时").arg(firstPosition),
+            SC::ALERT_ENTRY_BORROW_RETURN);
 
         MessageDialog::showWarning(nullptr, QStringLiteral("告警已记录"),
             QStringLiteral("工具核对异常告警已记录到系统告警，页面已重置。"));

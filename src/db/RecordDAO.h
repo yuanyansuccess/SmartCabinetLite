@@ -32,6 +32,7 @@ public:
     QJsonObject findAll(int userId, int toolId, const QString& status,
                         const QString& startDate, const QString& endDate,
                         int page, int pageSize);
+    QJsonArray  findOverdueBorrowingRecords(int overdueHours);  ///< 查询已过截止且在借/逾期的记录，含超期明细
     // 归还确认：写入归还时间/状态/操作人，返回是否成功
     bool        completeReturn(int recordId, const QString& returnTime,
                                const QString& condition, int operatorId, const QString& remark);

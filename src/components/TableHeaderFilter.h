@@ -44,9 +44,6 @@ public:
     /// 关闭当前展开的筛选面板，供表头点击非筛选列时调用
     static void closeActivePopup();
 
-    /// 点击面板与表头以外的区域时收起面板
-    bool eventFilter(QObject* obj, QEvent* event) override;
-
 signals:
     /// 用户勾选或清空筛选后发射，selected 为空表示不过滤
     void selectionChanged(const QStringList& selected);
@@ -57,10 +54,13 @@ private slots:
     void onClearFilter();
 
 private:
+    /// 点击面板外部或按 Esc 时收起面板；用全局坐标判断，不依赖事件对象类型
+    bool eventFilter(QObject* obj, QEvent* event) override;
+    /// 判断全局坐标是否落在表头区域内，避免表头点击被当作外部点击误关
+    bool isOnHeader(const QPoint& globalPos) const;
     void createPopup(QWidget* host);
     void rebuildPopup();
     void updateButtonText();
-    bool isOverHeader(const QPoint& globalPos) const;
 
     QString m_title;
     QStringList m_options;

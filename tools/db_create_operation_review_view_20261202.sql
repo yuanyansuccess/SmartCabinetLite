@@ -83,7 +83,7 @@ FROM (
         CASE WHEN at.type_code = 'login_fail' THEN '未知用户'
              ELSE COALESCE(u.real_name, u.username, '未知') END AS user_name,
         CASE at.type_code
-            WHEN 'mismatch' THEN '工具核对'
+            WHEN 'mismatch' THEN COALESCE(a.entry_type, '')
             WHEN 'login_fail' THEN '登录校验'
             WHEN 'overdue' THEN '归还检查'
             ELSE ''

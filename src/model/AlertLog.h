@@ -17,6 +17,7 @@ struct AlertLog {
     int     toolId       = 0;
     int     recordId     = 0;
     QString message;           // 对应sys_alert.content
+    QString entryType;  // 业务入口：sys_alert.entry_type，见 SC::ALERT_ENTRY_*；非流程校验告警为空
     QString status;  // 告警处理状态：unhandled|handled|ignored
     QDateTime handledAt;
     QString handledBy;         // 对应sys_alert.handler_id（显示时转为用户名）

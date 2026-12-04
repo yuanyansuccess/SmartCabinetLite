@@ -1,160 +1,125 @@
 /**
  * @file SystemSettingsPagePanels.cpp
- * @brief 系统设置页 - 各设置面板的界面构建（借还设置/备份管理）
+ * @brief 系统设置页 - 六项设置平铺面板的界面构建
  * @author 袁燕
  *
- * 拆分说明：原 SystemSettingsPage.cpp 达 2500+ 行，新人难以定位。
- * 本文件集中存放各设置面板的 UI 构建方法；主文件保留页面骨架、
- * 读写保存与对话框逻辑。同一类的成员方法可分布于多个 cpp，行为完全不变。
+ * 本文件集中构建设置面板：逾期告警阈值、无操作自动退出、屏幕亮度、
+ * 自动备份、备份周期(每N天)、备份存储路径。数值项使用只读输入框，
+ * 由主文件安装的事件过滤器弹出数字键盘录入。
  */
 #include "SystemSettingsPage.h"
-#include "components/SoftKeyboard.h"
-#include "components/NumKeypad.h"
-#include "components/BaseDialog.h"  // 统一圆角对话框
 #include "utils/StyleHelper.h"
-#include "components/FormFactory.h"  // 表单控件工厂（收敛重复lambda）
-#include "services/SettingService.h"
-#include "services/AuthService.h"
-#include "common/Constants.h"  // 本页使用的配置常量
+#include "components/FormFactory.h"
+#include "common/Constants.h"
+#include <QFileDialog>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFormLayout>
-#include "components/MessageDialog.h"
-#include <QDebug>
 #include <QFrame>
-#include <QSpinBox>
-#include <QSlider>
-#include <QLabel>
-#include <QPushButton>
-
+#include <QScrollBar>
 
 /**
- * @brief 构建借还设置面板：默认借用期限、归还缓冲时间、显示屏亮度。
- * @return 构建并返回的界面控件，由调用方负责布局到页面
+ * @brief 创建只读数值输入框：显示当前整数值，点击由事件过滤器弹出数字键盘
+ * @param initialValue 输入框初始数值
+ * @return 已配置样式的只读输入框，由调用方加入布局
  */
-QWidget* SystemSettingsPage::createBorrowPanel() {
+static QLineEdit* createNumberEdit(int initialValue) {
+    auto* edit = new QLineEdit(QString::number(initialValue));
+    edit->setReadOnly(true);
+    // 数值左对齐并与其它字段的控件左边缘保持同一条竖线
+    edit->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    edit->setTextMargins(12, 0, 0, 0);
+    edit->setCursor(Qt::PointingHandCursor);
+    edit->setStyleSheet(StyleHelper::settingLineEdit());
+    edit->setFixedHeight(StyleHelper::Token::ControlHeightTouch);
+    edit->setFixedWidth(200);
+    return edit;
+}
+
+/**
+ * @brief 创建表单标签：固定宽度并左对齐，使标签列左边缘对齐到同一条竖线
+ * @param text 标签文字
+ * @return 已配置对齐的标签
+ */
+static QLabel* createFormLabel(const QString& text) {
+    auto* label = FormFactory::formLabel(text, 36, 190);
+    label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    return label;
+}
+
+/**
+ * @brief 把控件包进统一宽度的字段容器，保证六行输入的左边缘对齐
+ * @param content 要放入字段区的控件
+ * @return 宽度固定的字段容器
+ */
+static QWidget* createFieldCell(QWidget* content) {
+    auto* cell = new QWidget();
+    cell->setStyleSheet("background:transparent;");
+    cell->setFixedWidth(460);
+    auto* cellLayout = new QHBoxLayout(cell);
+    cellLayout->setContentsMargins(0, 0, 0, 0);
+    cellLayout->setSpacing(8);
+    cellLayout->addWidget(content);
+    cellLayout->addStretch();
+    return cell;
+}
+
+/**
+ * @brief 构建统一设置面板：六个设置项一次呈现，不再分页切换
+ * @return 构建好的面板控件，由调用方放入滚动区域
+ */
+QWidget* SystemSettingsPage::createSettingsPanel() {
     auto* panel = new QFrame();
-    panel->setObjectName("borrowPanel");
-    panel->setStyleSheet(QString("QFrame#borrowPanel{background:white;border-radius:12px;border:none;}"));
+    panel->setObjectName("settingsPanel");
+    panel->setStyleSheet("QFrame#settingsPanel{background:white;border-radius:12px;border:none;}");
     auto* layout = new QVBoxLayout(panel);
     layout->setSpacing(6);
-    layout->setContentsMargins(20, 10, 20, 10);
+    layout->setContentsMargins(20, 12, 20, 12);
 
     auto* titleRow = new QHBoxLayout();
-    auto* title = new QLabel(QStringLiteral("借还参数设置"));
+    auto* title = new QLabel(QStringLiteral("系统设置"));
     title->setStyleSheet(StyleHelper::sectionTitle());
     titleRow->addWidget(title);
     titleRow->addStretch();
+
+    m_saveAllBtn = new QPushButton(QStringLiteral("保存全部设置"));
+    m_saveAllBtn->setStyleSheet(
+        "QPushButton{background:#4da3ff;color:#fff;border:none;border-radius:10px;"
+        "padding:10px 22px;" + StyleHelper::fontSize(StyleHelper::Token::FontBody) + ";font-weight:700;}"
+        "QPushButton:hover{background:#3d8ae0;}"
+        "QPushButton:pressed{background:#2e7bd6;}"
+    );
+    m_saveAllBtn->setCursor(Qt::PointingHandCursor);
+    m_saveAllBtn->setFixedHeight(StyleHelper::Token::ControlHeightTouch);
+    connect(m_saveAllBtn, &QPushButton::clicked, this, &SystemSettingsPage::onSaveAll);
+    titleRow->addWidget(m_saveAllBtn);
     layout->addLayout(titleRow);
     auto* sep = new QFrame(); sep->setFrameShape(QFrame::HLine);
     sep->setStyleSheet(StyleHelper::separatorLine());
     layout->addWidget(sep);
 
     auto* form = new QFormLayout();
-    form->setSpacing(8);
+    form->setSpacing(10);
     form->setContentsMargins(0, 0, 0, 0);
-    form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);  // 表单字段自动扩展
-    form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);  // 标签右对齐
-    // 统一开关样式+透明背景 统一22px indicator + 选中态蓝色
+    form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
 
-    m_defaultPeriodSpin = new QSpinBox();
-    m_defaultPeriodSpin->setRange(1, 168);
-    m_defaultPeriodSpin->setValue(48);
-    m_defaultPeriodSpin->setSuffix(QStringLiteral(" 小时"));
-    m_defaultPeriodSpin->setStyleSheet(StyleHelper::settingSpinBox());
-    form->addRow(FormFactory::formLabel(QStringLiteral("默认借用期限")), m_defaultPeriodSpin);
+    m_overdueEdit = createNumberEdit(SC::ALERT_OVERDUE_HOURS);
+    m_overdueEdit->installEventFilter(this);
+    form->addRow(createFormLabel(QStringLiteral("逾期告警阈值（小时）")),
+                 createFieldCell(m_overdueEdit));
 
-    m_returnBufferSpin = new QSpinBox();
-    m_returnBufferSpin->setRange(0, 120);
-    m_returnBufferSpin->setValue(30);
-    m_returnBufferSpin->setSuffix(QStringLiteral(" 分钟"));
-    m_returnBufferSpin->setStyleSheet(StyleHelper::settingSpinBox());
-    form->addRow(FormFactory::formLabel(QStringLiteral("归还缓冲时间")), m_returnBufferSpin);
+    m_idleLogoutEdit = createNumberEdit(SC::IDLE_LOGOUT_MINUTES);
+    m_idleLogoutEdit->installEventFilter(this);
+    form->addRow(createFormLabel(QStringLiteral("无操作自动退出（分钟）")),
+                 createFieldCell(m_idleLogoutEdit));
 
-    // 本页仅保留：借出数量/借用期限/归还缓冲/显示屏亮度
-    m_brightnessSlider = new QSlider(Qt::Horizontal);
-    m_brightnessSlider->setRange(30, 100);
-    m_brightnessSlider->setValue(80);
-    m_brightnessSlider->setFixedWidth(140);
-    m_brightnessSlider->setStyleSheet("QSlider{background:transparent;}"
-                                     "QSlider::groove:horizontal{height:6px;background:#e0e0e0;border-radius:3px;}"
-                                     "QSlider::handle:horizontal{width:18px;height:18px;background:#4da3ff;border-radius:9px;}");
-    m_brightnessValueLabel = new QLabel("80%");
-    m_brightnessValueLabel->setFixedWidth(40);
-    m_brightnessValueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    m_brightnessValueLabel->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontBody) + ";font-weight:700;color:%1;").arg(StyleHelper::primaryColor()));
-    connect(m_brightnessSlider, &QSlider::valueChanged, this, [this](int val) {
-        m_brightnessValueLabel->setText(QString("%1%").arg(val));
-    });
-    auto* brightWidget = new QWidget();
-    brightWidget->setStyleSheet("background:transparent;");  // 去灰
-    auto* brightLayout = new QHBoxLayout(brightWidget);
-    brightLayout->setContentsMargins(0, 0, 0, 0);
-    brightLayout->setSpacing(8);
-    brightLayout->addWidget(m_brightnessSlider);
-    brightLayout->addWidget(m_brightnessValueLabel);
-    form->addRow(FormFactory::formLabel(QStringLiteral("显示屏亮度")), brightWidget);
-
-    layout->addLayout(form);
-
-    // 保存栏：右对齐+顶部分割线，48px按钮
-    auto* saveBar = new QFrame();
-    saveBar->setStyleSheet(StyleHelper::saveBarSeparator());
-    auto* saveBarLayout = new QHBoxLayout(saveBar);
-    saveBarLayout->setContentsMargins(0, 8, 0, 0);  // 8
-    saveBarLayout->addStretch();
-    auto* saveBtn = new QPushButton(QStringLiteral("保存设置"));
-    saveBtn->setStyleSheet(StyleHelper::settingSaveBtn());
-    saveBtn->setCursor(Qt::PointingHandCursor);
-    connect(saveBtn, &QPushButton::clicked, this, &SystemSettingsPage::onSaveBorrow);
-    saveBarLayout->addWidget(saveBtn);
-    layout->addWidget(saveBar);
-
-    return panel;
-}
-
-/**
- * @brief ==================== 备份管理面板 ====================
- * @return 构建并返回的界面控件，由调用方负责布局到页面
- */
-QWidget* SystemSettingsPage::createBackupPanel() {
-    auto* panel = new QFrame();
-    panel->setObjectName("backupPanel");
-    panel->setStyleSheet(QString("QFrame#backupPanel{background:white;border-radius:12px;border:none;}"));
-    auto* layout = new QVBoxLayout(panel);
-    layout->setSpacing(6);
-    layout->setContentsMargins(20, 10, 20, 10);
-
-    auto* titleRow = new QHBoxLayout();
-    auto* title = new QLabel(QStringLiteral("数据备份"));
-    title->setStyleSheet(StyleHelper::sectionTitle());
-    titleRow->addWidget(title);
-    titleRow->addStretch();
-    layout->addLayout(titleRow);
-    auto* sep = new QFrame(); sep->setFrameShape(QFrame::HLine);
-    sep->setStyleSheet(StyleHelper::separatorLine());
-    layout->addWidget(sep);
-
-    buildBackupForm(layout);
-    buildBackupSaveBar(layout);
-
-    return panel;
-}
-
-/**
- * @brief 构建备份设置表单：自动备份开关/备份周期按钮组/存储路径/断网缓存时长
- * @param layout 布局对象，本函数向其添加构建好的子控件
- */
-void SystemSettingsPage::buildBackupForm(QVBoxLayout* layout) {
-    auto* form = new QFormLayout();
-    form->setSpacing(8);
-    form->setContentsMargins(0, 0, 0, 0);
-    form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);  // 表单字段自动扩展
-    form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);  // 标签右对齐
-    // 统一开关样式：透明背景 22px indicator 选中态蓝色
+    m_brightnessEdit = createNumberEdit(SC::BORROW_BRIGHTNESS);
+    m_brightnessEdit->installEventFilter(this);
+    form->addRow(createFormLabel(QStringLiteral("屏幕亮度（%）")),
+                 createFieldCell(m_brightnessEdit));
 
     m_autoBackupCheck = FormFactory::toggle(true);
-    // 手动备份按钮与自动备份开关并排：随时可导出一次数据库，不受开关与周期限制
     m_manualBackupBtn = new QPushButton(QStringLiteral("手动备份"));
     m_manualBackupBtn->setStyleSheet(StyleHelper::settingSaveBtn());
     m_manualBackupBtn->setCursor(Qt::PointingHandCursor);
@@ -167,61 +132,45 @@ void SystemSettingsPage::buildBackupForm(QVBoxLayout* layout) {
     autoBackupLayout->setContentsMargins(0, 0, 0, 0);
     autoBackupLayout->setSpacing(12);
     autoBackupLayout->addWidget(m_autoBackupCheck);
-    autoBackupLayout->addStretch();
     autoBackupLayout->addWidget(m_manualBackupBtn);
-    form->addRow(FormFactory::formLabel(QStringLiteral("自动备份")), autoBackupWidget);
+    form->addRow(createFormLabel(QStringLiteral("自动备份")),
+                 createFieldCell(autoBackupWidget));
 
-    // 备份周期按钮组（统一44px高触屏尺寸）
-    auto makeBackupBtn = [&](const QString& text, int mode) -> QPushButton* {
-        auto* btn = new QPushButton(text);
-        btn->setCheckable(true);
-        btn->setCursor(Qt::PointingHandCursor);
-        btn->setFixedHeight(StyleHelper::Token::ControlHeightCompactInput);
-        btn->setMinimumWidth(80);
-        btn->setMaximumWidth(160);
-        btn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-        if (mode == 0) btn->setChecked(true);
-        connect(btn, &QPushButton::clicked, this, [this, mode]() {
-            m_backupPeriod = mode;
-            updateBackupPeriodBtnStyles();
-        });
-        return btn;
-    };
-    m_backupBtn1 = makeBackupBtn(QStringLiteral("每日"), 0);
-    m_backupBtn2 = makeBackupBtn(QStringLiteral("每周一"), 1);
-    m_backupBtn3 = makeBackupBtn(QStringLiteral("每周日"), 2);
-    auto* backupBtnGroup = new QWidget();
-    backupBtnGroup->setStyleSheet("background:transparent;");
-    auto* backupBtnLayout = new QHBoxLayout(backupBtnGroup);
-    backupBtnLayout->setContentsMargins(0, 0, 0, 0);
-    backupBtnLayout->setSpacing(8);
-    backupBtnLayout->addWidget(m_backupBtn1);
-    backupBtnLayout->addWidget(m_backupBtn2);
-    backupBtnLayout->addWidget(m_backupBtn3);
-    updateBackupPeriodBtnStyles();
-    form->addRow(FormFactory::formLabel(QStringLiteral("备份周期")), backupBtnGroup);
+    m_backupPeriodEdit = createNumberEdit(SC::BACKUP_PERIOD);
+    m_backupPeriodEdit->installEventFilter(this);
+    form->addRow(createFormLabel(QStringLiteral("备份周期（天）")),
+                 createFieldCell(m_backupPeriodEdit));
 
+    // 备份存储路径：只读输入框 + 浏览按钮选择目录，避免触屏手输长路径
     m_backupPathEdit = new QLineEdit(SC::defaultBackupPath());
+    m_backupPathEdit->setReadOnly(true);
     m_backupPathEdit->setStyleSheet(StyleHelper::settingLineEdit());
-    form->addRow(FormFactory::formLabel(QStringLiteral("备份存储路径")), m_backupPathEdit);
+    m_backupPathEdit->setFixedHeight(StyleHelper::Token::ControlHeightTouch);
+    m_backupPathEdit->setFixedWidth(320);
+    auto* browseBtn = new QPushButton(QStringLiteral("浏览…"));
+    browseBtn->setStyleSheet(StyleHelper::settingSaveBtn());
+    browseBtn->setCursor(Qt::PointingHandCursor);
+    browseBtn->setFixedHeight(StyleHelper::Token::ControlHeightTouch);
+    browseBtn->setMinimumWidth(100);
+    // 麒麟/精简窗口管理器下原生对话框可能不显示，强制使用 Qt 自绘对话框
+    connect(browseBtn, &QPushButton::clicked, this, [this]() {
+        const QString chosen = QFileDialog::getExistingDirectory(
+            this, QStringLiteral("选择备份存储目录"), m_backupPathEdit->text(),
+            QFileDialog::ShowDirsOnly | QFileDialog::DontUseNativeDialog);
+        if (!chosen.isEmpty()) m_backupPathEdit->setText(chosen);
+    });
+    auto* pathWidget = new QWidget();
+    pathWidget->setStyleSheet("background:transparent;");
+    auto* pathLayout = new QHBoxLayout(pathWidget);
+    pathLayout->setContentsMargins(0, 0, 0, 0);
+    pathLayout->setSpacing(8);
+    pathLayout->addWidget(m_backupPathEdit);
+    pathLayout->addWidget(browseBtn);
+    pathLayout->addStretch();
+    form->addRow(createFormLabel(QStringLiteral("备份存储路径")),
+                 createFieldCell(pathWidget));
 
     layout->addLayout(form);
-}
-
-/**
- * @brief 构建备份设置保存栏（与网页端 save-bar 一致）
- * @param layout 布局对象，本函数向其添加构建好的子控件
- */
-void SystemSettingsPage::buildBackupSaveBar(QVBoxLayout* layout) {
-    auto* saveBar = new QFrame();
-    saveBar->setStyleSheet(StyleHelper::saveBarSeparator());
-    auto* saveBarLayout = new QHBoxLayout(saveBar);
-    saveBarLayout->setContentsMargins(0, 8, 0, 0);
-    saveBarLayout->addStretch();
-    auto* saveBtn = new QPushButton(QStringLiteral("💾 保存备份设置"));
-    saveBtn->setStyleSheet(StyleHelper::settingSaveBtn());
-    saveBtn->setCursor(Qt::PointingHandCursor);
-    connect(saveBtn, &QPushButton::clicked, this, &SystemSettingsPage::onSaveBackup);
-    saveBarLayout->addWidget(saveBtn);
-    layout->addWidget(saveBar);
+    layout->addStretch();
+    return panel;
 }

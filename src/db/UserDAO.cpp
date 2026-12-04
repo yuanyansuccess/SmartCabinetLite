@@ -146,9 +146,9 @@ bool UserDAO::deleteFace(int userId) {
 }
 
 /**
- * @brief 查询全部已录入人脸特征的用户
+ * @brief 查询全部已录入人脸特征的用户（内置维护账号不参与人脸登录）
  * @param activeOnly true=仅启用账户（登录匹配用）；false=全部未注销账户（录入查重用）
- * @return 元素含 userId、realName、faceFeature 的数组；无人脸数据时返回空数组
+ * @return 元素含 userId、username、realName、faceFeature 的数组；无人脸数据时返回空数组
  */
 QJsonArray UserDAO::getAllFaceFeatures(bool activeOnly) {
     QSqlDatabase db = getDb();
@@ -157,9 +157,11 @@ QJsonArray UserDAO::getAllFaceFeatures(bool activeOnly) {
     // false：全部未注销账户（人脸录入查重用，禁用账户的人脸同样参与通盘比对）
     QString sql = "SELECT u.user_id, u.username, u.real_name, u.face_feature "
                   "FROM sys_user u "
-                  "WHERE u.face_feature IS NOT NULL AND u.face_feature != ''";
+                  "WHERE u.face_feature IS NOT NULL AND u.face_feature != '' "
+                  "AND u.username != :hiddenAdmin";
     sql += activeOnly ? " AND u.status = :st" : " AND u.status != :st";
     query.prepare(sql);
+    query.bindValue(":hiddenAdmin", SC::HIDDEN_ADMIN_USERNAME);
     query.bindValue(":st", activeOnly ? SC::USER_ACTIVE : SC::USER_DELETED);
     safeExec(query);
     QJsonArray arr;
@@ -206,14 +208,20 @@ User UserDAO::findUserById(int userId) {
  * @param keyword 关键字，为空不过滤
  * @param status 状态，为空不过滤
  * @param role 角色，为空不过滤
+ * @param excludeHidden true=排除内置维护账号（用户管理列表用），false=包含（登录下拉用）
  * @return 管理员优先、其次按创建时间倒序的用户实体列表
  */
 QList<User> UserDAO::findAllUsers(int page, int pageSize, const QString& keyword,
-                                   const QString& status, const QString& role) {
+                                   const QString& status, const QString& role,
+                                   bool excludeHidden) {
     // 列表与统计口径一致：注销账户不出现在用户列表
     QString sql = "SELECT u.* FROM sys_user u WHERE u.status != ?";
     QVariantList params;
     params << SC::USER_DELETED;
+    if (excludeHidden) {
+        sql += " AND u.username != ?";
+        params << SC::HIDDEN_ADMIN_USERNAME;
+    }
     if (!keyword.isEmpty()) {
         sql += " AND (u.real_name LIKE ? OR u.username LIKE ?)";
         QString kw = "%" + keyword + "%";
@@ -238,16 +246,19 @@ QList<User> UserDAO::findAllUsers(int page, int pageSize, const QString& keyword
  * @param keyword 关键字，为空不过滤
  * @param status 状态，为空不过滤
  * @param role 角色，为空不过滤
+ * @param excludeHidden true=排除内置维护账号（用户管理列表用），false=包含（登录下拉用）
  * @return 用户数量；始终排除状态为 deleted 的用户
  */
 int UserDAO::countUsers(const QString& keyword,
-                         const QString& status, const QString& role) {
-    // countUsers需排除 status='deleted' 的用户，且不能使用BaseDAO::count()包装
-    // BaseDAO::count() 会把SQL包成 SELECT COUNT(*) FROM (原SQL) AS _cnt
-    // 如果原SQL本身是SELECT COUNT(*)，就会变成双重COUNT，结果永远是1！
-    // 注意：直接执行COUNT查询，不使用BaseDAO::count()包装
+                         const QString& status, const QString& role,
+                         bool excludeHidden) {
+    // 直接执行 COUNT 查询，不用 BaseDAO::count() 包装，避免双重 COUNT 恒为 1
     QString sql = "SELECT COUNT(*) FROM sys_user u WHERE u.status != 'deleted'";
     QVariantList params;
+    if (excludeHidden) {
+        sql += " AND u.username != ?";
+        params << SC::HIDDEN_ADMIN_USERNAME;
+    }
     if (!keyword.isEmpty()) {
         sql += " AND (u.real_name LIKE ? OR u.username LIKE ?)";
         QString kw = "%" + keyword + "%";

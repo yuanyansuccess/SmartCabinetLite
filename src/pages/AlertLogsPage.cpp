@@ -10,6 +10,7 @@
 #include <QHeaderView>
 #include <QDebug>
 #include "common/Constants.h"
+#include "common/PositionFormatter.h"  // 告警内容去柜号前缀
 #include "services/SettingService.h"  // 分页列表数据源
 #include "services/AlertService.h"    // 告警类型列表
 #include "components/FilterHeaderView.h"
@@ -216,8 +217,8 @@ void AlertLogsPage::loadAlerts() {
         QString type = alert["alertType"].toString();
         m_table->setItem(i, 1, new QTableWidgetItem(type.isEmpty() ? "--" : type));
 
-        // 列2：告警内容
-        m_table->setItem(i, 2, new QTableWidgetItem(alert["content"].toString()));
+        // 列2：告警内容，历史文本中的货位可能带柜号前缀，显示时统一去掉
+        m_table->setItem(i, 2, new QTableWidgetItem(common::stripCabinetPrefix(alert["content"].toString())));
 
         m_table->setRowHeight(i, 52);
     }

@@ -126,9 +126,9 @@ void UserManagementPage::loadUsers() {
     int total = 0;
 
     if (m_selectedNames.isEmpty()) {
-        // 未勾选姓名：服务端分页查询
+        // 未勾选姓名：服务端分页查询（用户管理列表不展示内置维护账号）
         auto pageResult = ctrl.getUserList(m_currentPage, m_pageSize,
-                                           QString(), QString(), m_roleFilterValue);
+                                           QString(), QString(), m_roleFilterValue, true);
         users = pageResult.list;
         total = pageResult.total;
     } else {
@@ -137,7 +137,7 @@ void UserManagementPage::loadUsers() {
         QSet<int> seenIds;
         for (const QString& name : m_selectedNames) {
             auto nameResult = ctrl.getUserList(1, SC::PAGE_SIZE_UNLIMITED,
-                                               name, QString(), m_roleFilterValue);
+                                               name, QString(), m_roleFilterValue, true);
             for (const User& u : nameResult.list) {
                 if (seenIds.contains(u.userId)) continue;
                 seenIds.insert(u.userId);
@@ -213,10 +213,17 @@ void UserManagementPage::loadUsers() {
         );
         deleteLink->setCursor(Qt::PointingHandCursor);
         // 删除入口以 Controller 校验为准，此处仅前置提示
-        if (ctrl.hasActiveBorrows(userId)) {
+        // 内置维护账号可删除任意用户；其他管理员只能删除普通用户
+        QString disableReason;
+        if (u.role == SC::ROLE_ADMIN && m_currentUsername != SC::HIDDEN_ADMIN_USERNAME) {
+            disableReason = QStringLiteral("管理员只能删除普通用户，删除管理员请使用内置维护账号");
+        } else if (ctrl.hasActiveBorrows(userId)) {
+            disableReason = QStringLiteral("该用户有未归还工具，请先完成归还后再删除");
+        }
+        if (!disableReason.isEmpty()) {
             deleteLink->setEnabled(false);
             deleteLink->setAttribute(Qt::WA_AlwaysShowToolTips, true);
-            deleteLink->setToolTip(QStringLiteral("该用户有未归还工具，请先完成归还后再删除"));
+            deleteLink->setToolTip(disableReason);
         }
         connect(deleteLink, &QPushButton::clicked, this, [this, userId, i] { m_table->selectRow(i); onDeleteUser(userId); });
 
@@ -257,7 +264,7 @@ void UserManagementPage::setupHeaderFilters() {
 void UserManagementPage::refreshNameFilterOptions() {
     UserController ctrl;
     auto allResult = ctrl.getUserList(1, SC::PAGE_SIZE_UNLIMITED,
-                                      QString(), QString(), QString());
+                                      QString(), QString(), QString(), true);
     QStringList names;
     for (const User& u : allResult.list) {
         if (u.realName.isEmpty() || names.contains(u.realName)) continue;
@@ -306,12 +313,13 @@ void UserManagementPage::onNextPage() {
 
 
 /**
- * @brief 接收主窗口登录用户信息，记录当前登录用户ID（列表禁止删除自身）
- * @param user 登录用户信息，userId 为当前登录用户编号
+ * @brief 接收主窗口登录用户信息，记录当前用户编号与账号（删除自身与管理员的判断依据）
+ * @param user 登录用户信息，含 userId 与 username
  * @return 无
  */
 void UserManagementPage::onUserLoggedIn(const QJsonObject& user) {
     m_currentUserId = user["userId"].toInt();
+    m_currentUsername = user["username"].toString();
 }
 
 /**
@@ -330,6 +338,18 @@ void UserManagementPage::onDeleteUser(int userId) {
     UserController ctrl;
     User user = ctrl.getUserById(userId);
     if (user.userId == 0) return;
+
+    // 槽层二次校验：绕过置灰按钮直接调用时同样拦截
+    if (user.username == SC::HIDDEN_ADMIN_USERNAME) {
+        MessageDialog::showWarning(this, QStringLiteral("无法删除"),
+                                   QStringLiteral("内置维护账号不可删除"));
+        return;
+    }
+    if (user.role == SC::ROLE_ADMIN && m_currentUsername != SC::HIDDEN_ADMIN_USERNAME) {
+        MessageDialog::showWarning(this, QStringLiteral("无法删除"),
+                                   QStringLiteral("管理员只能删除普通用户，删除管理员请使用内置维护账号"));
+        return;
+    }
 
     if (!MessageDialog::showQuestion(this, QStringLiteral("确认删除"),
         QStringLiteral("确定要删除用户「%1」吗？删除后该用户将无法登录。").arg(user.realName))) return;

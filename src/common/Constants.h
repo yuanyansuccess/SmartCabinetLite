@@ -33,6 +33,10 @@ const QString DB_PASS     = "root";  // 默认口令；实际以 system.ini [Dat
 const QString ROLE_ADMIN   = "admin";    // 管理员：登录后直接进管理界面
 const QString ROLE_USER    = "user";     // 普通用户：登录后进功能选择页（借用归还/查询）
 
+// ── 内置维护账号 ──
+// 该账号仅用于系统维护，用户管理列表不展示，也不参与人脸登录；删除权限高于普通管理员
+const QString HIDDEN_ADMIN_USERNAME = "admin";
+
 // ── 用户状态（与 sys_user.status 取值一致，新增状态在此登记） ──
 const QString USER_ACTIVE   = "active";
 const QString USER_DISABLED = "disabled";  // 禁用（批量导入可选状态；登录链路拒绝该状态）
@@ -94,6 +98,10 @@ const QString FACE_RESULT_ERROR    = "error";     // 识别过程异常
 // ── 告警处理状态 ──
 const QString ALERT_UNHANDLED = "unhandled";     // 待处理
 
+// ── 告警业务入口（sys_alert.entry_type）：写告警时由入口页面显式传入，复核视图按此列区分业务来源 ──
+const QString ALERT_ENTRY_BORROW_RETURN = "借用/归还";  // 借用页、归还页、借还会话
+const QString ALERT_ENTRY_CHECKIN_CHECKOUT = "出库/入库"; // 入库页、出库页（含出入库核对）
+
 // ── 识别方式 全系统统一为视觉识别 ──
 const QString RECOGNITION_VISION = "vision";  // 视觉识别
 
@@ -107,6 +115,7 @@ const QString ALERT_TYPE_LOGIN_FAIL = "login_fail";  // 登录失败（密码连
 const QString ALERT_TYPE_HW_FAULT   = "hw_fault";    // 系统硬件故障（边缘机摄像头状态变化等设备类告警复用此激活类型）
 const QString ALERT_TYPE_HW_COMM    = "hw_comm";     // 硬件通讯故障（与边缘计算机链路离线等通信类告警复用此激活类型）
 const QString ALERT_TYPE_RECOG_FAULT = "recog_fault"; // 识别故障（边缘机识别结果异常：货位反馈不全等）
+const QString ALERT_TYPE_DISK_SPACE = "disk_space";   // 磁盘空间不足（自动清理旧文件后仍不足时写系统告警）
 const QString ALERT_TYPE_OVERDUE = "overdue";        // 逾期未还（用户归还逾期时写操作告警，字典 type_id=1）
 
 // ── 告警大类（告警日志页两个入口共用同一页面，按类型编码集合区分显示范围）──
@@ -117,7 +126,7 @@ const QStringList ALERT_SYSTEM_TYPES = {
     "missing", "offline", "low_stock", "system", "power",
     "network_error", "door_open", "stranger",
     "temp_high", "power_low", "sensor_fail", ALERT_TYPE_HW_COMM, ALERT_TYPE_HW_FAULT,
-    ALERT_TYPE_RECOG_FAULT
+    ALERT_TYPE_RECOG_FAULT, ALERT_TYPE_DISK_SPACE
 };
 const QStringList ALERT_OPERATION_TYPES = {
     ALERT_TYPE_LOGIN_FAIL, "unauthorized", "mismatch", "rack_mismatch", ALERT_TYPE_OVERDUE
@@ -199,6 +208,7 @@ const int     NET_NETWORK_MODE  = 0;  // 0=单机运行
 
 // ── 告警配置默认值 ──
 const int  ALERT_OVERDUE_HOURS    = 24;  // 无预计归还时间时的超期兜底阈值
+const int  OVERDUE_SCAN_INTERVAL_MS = 60 * 60 * 1000;  // 到期未还扫描周期（启动时立即扫描一次）
 
 // ── 借还配置默认值 ──
 const int  BORROW_MAX_COUNT        = 5;
@@ -206,6 +216,8 @@ const int  BORROW_DEFAULT_PERIOD   = 48;
 const int  BORROW_RETURN_BUFFER    = 30;
 const bool BORROW_MANUAL_UNLOCK    = false;
 const int  BORROW_BRIGHTNESS       = 80;
+const int  BRIGHTNESS_MIN_PERCENT  = 30;  // 设置页允许的最低亮度，避免触屏黑屏
+const int  BRIGHTNESS_MAX_PERCENT  = 100;
 const int  BORROW_FACE_SENSITIVITY = 0;
 
 // ── 人脸识别超时/延迟配置 ──
@@ -222,7 +234,9 @@ const int IDLE_LOGOUT_MAX_MINUTES = 60;
 const int UI_LOGIN_FAIL_KEYBOARD_DELAY_MS = 500; // 登录失败后重弹密码键盘延迟
 const int UI_LOCK_COUNTDOWN_MS      = 1000;  // 密码锁定倒计时刷新间隔
 const bool    BACKUP_AUTO_ENABLED = true;
-const int     BACKUP_PERIOD       = 0;   // 0=每日
+const int     BACKUP_PERIOD       = 1;   // 备份周期：每隔 1 天执行一次
+const int     BACKUP_PERIOD_MIN_DAYS = 1;
+const int     BACKUP_PERIOD_MAX_DAYS = 365;
 const QString BACKUP_PATH         = "/mnt/backup";  // 非 Linux 分支的备份默认路径
 
 /**
@@ -248,6 +262,8 @@ const int DISK_KEEP_NEWEST_FILES = 3;
 // 同一目录两次清理的最小间隔(毫秒)：清理后仍不达标的目录，间隔内直接放行不再扫描，
 // 避免日志高频写入时每行都做目录枚举
 const int DISK_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+// 同一次磁盘空间不足持续期间重复提醒的最小间隔(毫秒)：避免日志高频写入刷屏
+const int DISK_ALERT_REALERT_INTERVAL_MS = 30 * 60 * 1000;
 } // namespace SC
 
 // ── 工具状态显示映射实现（转发到 common/ToolStatus.h，namespace 关闭后 include 避免污染 StyleHelper）──

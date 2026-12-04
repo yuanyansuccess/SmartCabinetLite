@@ -116,6 +116,7 @@ private:
     QPushButton* m_dlgSaveBtn = nullptr;
     int m_editUserId = 0;
     int m_currentUserId = 0;  // 当前登录用户ID，禁止删除自身
+    QString m_currentUsername;  // 当前登录账号；内置维护账号可删除管理员
 
     // 字母软键盘(弹窗用户名输入)
     SoftKeyboard* m_softKeyboard = nullptr;

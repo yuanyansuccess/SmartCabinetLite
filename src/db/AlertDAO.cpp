@@ -174,9 +174,9 @@ int AlertDAO::insertAlert(const AlertLog& alert) {
 
     // created_at 列无默认值，写入方不传会落 NULL（告警列表无时间可显示），统一补当前时间
     int result = insertAndGetId(
-        "INSERT INTO sys_alert (type_id, user_id, tool_id, content, status, created_at) "
-        "VALUES (?, ?, ?, ?, ?, NOW())",
-        {alert.typeId, userIdVal, toolIdVal, alert.message, SC::ALERT_UNHANDLED});
+        "INSERT INTO sys_alert (type_id, user_id, tool_id, content, entry_type, status, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, NOW())",
+        {alert.typeId, userIdVal, toolIdVal, alert.message, alert.entryType, SC::ALERT_UNHANDLED});
 
     if (result <= 0) {
         // 增加诊断日志：INSERT失败时输出完整参数，便于定位
@@ -232,5 +232,19 @@ int AlertDAO::findTypeIdByCode(const QString& typeCode)
     return -1;
 }
 
+/**
+ * @brief 判断指定类型与内容关键字的告警是否已存在
+ * @param typeCode 告警类型编码（如 "overdue"）
+ * @param keyword 告警内容包含的关键字（模糊匹配）
+ * @return true=存在匹配的告警记录；false=类型不存在或无匹配记录
+ */
+bool AlertDAO::hasAlertByTypeAndKeyword(const QString& typeCode, const QString& keyword)
+{
+    const int typeId = findTypeIdByCode(typeCode);
+    if (typeId <= 0) return false;
+    QSqlQuery result = query("SELECT 1 FROM sys_alert WHERE type_id=? AND content LIKE ? LIMIT 1",
+                             {typeId, "%" + keyword + "%"});
+    return result.next();
+}
 
 } // namespace db

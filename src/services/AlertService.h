@@ -17,7 +17,9 @@ public:
     /// 记录流程校验异常告警（借用/归还/入库/出库四流程步骤3共用同一处理）
     /// 用户点"忽略"或核对倒计时超时后调用；typeId固定2（流程校验类），状态固定未处理
     /// @param toolId 关联工具ID（无法确定时传0，入库/出库等场景可为0）
-    void recordVerifyAlert(int userId, int toolId, const QString& message);
+    /// @param entryType 业务入口，取 SC::ALERT_ENTRY_*；为空表示非借还/出入库场景
+    void recordVerifyAlert(int userId, int toolId, const QString& message,
+                           const QString& entryType = QString());
 
     /**
      * @brief 记录识别故障告警（边缘机识别结果异常，归系统告警大类）
@@ -49,6 +51,10 @@ public:
      */
     void recordEdgeOffline();
 
+    ///< 记录磁盘空间不足告警（自动清理后仍不足时写系统告警）
+    void recordDiskSpaceAlert(const QString& directory, int freePercent,
+                              int minFreePercent, int deletedFiles, qint64 freedBytes);
+
     /**
      * @brief 记录识别请求超时告警（链路通但重发3次仍无回应，或链路恢复补发仍失败）
      * @param requestId 超时的识别请求编号
@@ -74,9 +80,14 @@ public:
      * @param borrowerUserId 借用人ID（sys_alert.user_id，0时不关联用户）
      * @param toolId 关联工具ID（0时不关联工具）
      * @param message 告警内容（含工具名、编号、超期时长）
+     * @param dedupeKey 记录去重键（如"记录#143"），非空且已有同键告警时跳过写入
+     * @return true=本次写入一条告警；false=字典停用、重复或写入失败
      * @note 类型编码 overdue 在字典被停用时跳过写入并记警告，不产生坏数据
      */
-    void recordOverdueAlert(int borrowerUserId, int toolId, const QString& message);
+    bool recordOverdueAlert(int borrowerUserId, int toolId, const QString& message,
+                            const QString& dedupeKey = QString());
+    ///< 扫描超期未还记录并按记录去重写入逾期告警，返回实际写入条数
+    int  scanAndRecordOverdue(int overdueHours);
 
     // ── 读路径（告警域查询统一入口） ──
 

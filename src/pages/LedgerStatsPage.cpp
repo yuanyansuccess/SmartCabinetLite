@@ -269,7 +269,8 @@ void LedgerStatsPage::onExportData() {
 
     QString csv;
     QTextStream ts(&csv);
-    ts << QStringLiteral("操作时间,操作人,操作类型,工具名称,告警结果,工具状态,事件详情,来源类型,来源标识,排序时间\n");
+    // 与明细查询保持一致的六列：时间/人员/操作类型/工具名称/告警结果/工具状态
+    ts << QStringLiteral("操作时间,操作人,操作类型,工具名称,告警结果,工具状态\n");
     for (int i = 0; i < rows.size(); ++i) {
         QJsonObject row = rows[i].toObject();
         ts << cell(row["event_time"].toString()) << ','
@@ -277,11 +278,7 @@ void LedgerStatsPage::onExportData() {
            << cell(row["operation_type"].toString()) << ','
            << cell(row["tool_name"].toString()) << ','
            << cell(row["alert_result"].toString()) << ','
-           << cell(row["tool_status"].toString()) << ','
-           << cell(row["event_detail"].toString()) << ','
-           << cell(row["source_type"].toString()) << ','
-           << cell(row["source_key"].toString()) << ','
-           << cell(row["sort_time"].toString()) << '\n';
+           << cell(row["tool_status"].toString()) << '\n';
     }
 
     file.write("\xEF\xBB\xBF");

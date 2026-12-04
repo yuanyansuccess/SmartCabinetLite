@@ -29,6 +29,7 @@ public:
     int         insertAlert(const AlertLog& alert);
     // 按type_code查type_id，-1=未找到
     int         findTypeIdByCode(const QString& typeCode);
+    bool        hasAlertByTypeAndKeyword(const QString& typeCode, const QString& keyword);  ///< 按类型编码与内容关键字判断告警是否已存在
 };
 
 } // namespace db

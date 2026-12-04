@@ -10,6 +10,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <functional>
 
 #include "Constants.h"
 
@@ -24,6 +25,22 @@ struct CleanupResult {
     qint64 freedBytes   = 0;      ///< 本次释放的字节数
     int    freePercent  = -1;     ///< 清理后的可用百分比(0~100)，-1 表示磁盘信息不可用
 };
+
+/**
+ * @brief 磁盘空间不足事件：由容量保护模块投递给上层写系统告警
+ */
+struct LowSpaceInfo {
+    QString directory;        ///< 触发容量保护的目标目录
+    int freePercent = -1;     ///< 清理后的可用百分比
+    int minFreePercent = 0;   ///< 配置的最低可用百分比
+    int deletedFiles = 0;     ///< 本次自动清理的旧文件个数
+    qint64 freedBytes = 0;    ///< 本次自动清理释放的字节数
+};
+
+using LowSpaceHandler = std::function<void(const LowSpaceInfo&)>;
+
+///< 注册磁盘空间不足回调；上层在数据库就绪后把事件转成系统告警
+void setLowSpaceHandler(LowSpaceHandler handler);
 
 /**
  * @brief 查询指定路径所在磁盘的可用空间百分比

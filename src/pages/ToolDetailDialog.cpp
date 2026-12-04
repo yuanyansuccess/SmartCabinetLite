@@ -1,6 +1,6 @@
 ﻿/**
  * @file ToolDetailDialog.cpp
- * @brief 工具详情对话框实现：全屏表格 + 状态与机组表头筛选
+ * @brief 工具详情对话框实现：全屏表格 + 状态表头筛选
  * @author 袁燕
  */
 #include "ToolDetailDialog.h"
@@ -39,7 +39,7 @@ ToolDetailDialog::ToolDetailDialog(QWidget* parent, int machineGroupId, const QJ
 }
 
 /**
- * @brief 构建标题栏与七列工具明细表格
+ * @brief 构建标题栏与六列工具明细表格
  */
 void ToolDetailDialog::buildUi() {
     auto* mainLayout = new QVBoxLayout(this);
@@ -77,10 +77,10 @@ void ToolDetailDialog::buildUi() {
     mainLayout->addWidget(header);
 
     m_table = new QTableWidget(this);
-    m_table->setColumnCount(7);
+    m_table->setColumnCount(6);
     m_table->setHorizontalHeaderLabels({
         QStringLiteral("空军编号"), QStringLiteral("名称"), QStringLiteral("规格型号"),
-        QStringLiteral("机组"), QStringLiteral("位置"), QStringLiteral("状态"), QStringLiteral("借用人")});
+        QStringLiteral("位置"), QStringLiteral("状态"), QStringLiteral("借用人")});
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->verticalHeader()->setVisible(false);
@@ -93,15 +93,15 @@ void ToolDetailDialog::buildUi() {
     tableHeader->setMinimumSectionSize(56);
     tableHeader->setSectionResizeMode(0, QHeaderView::Fixed);
     m_table->setColumnWidth(0, 120);
-    for (int col = 1; col <= 3; ++col) {
+    for (int col = 1; col <= 2; ++col) {
         tableHeader->setSectionResizeMode(col, QHeaderView::Stretch);
     }
+    tableHeader->setSectionResizeMode(3, QHeaderView::Fixed);
+    m_table->setColumnWidth(3, 110);
     tableHeader->setSectionResizeMode(4, QHeaderView::Fixed);
-    m_table->setColumnWidth(4, 110);
+    m_table->setColumnWidth(4, 90);
     tableHeader->setSectionResizeMode(5, QHeaderView::Fixed);
-    m_table->setColumnWidth(5, 90);
-    tableHeader->setSectionResizeMode(6, QHeaderView::Fixed);
-    m_table->setColumnWidth(6, 110);
+    m_table->setColumnWidth(5, 110);
     mainLayout->addWidget(m_table, 1);
 }
 
@@ -132,15 +132,11 @@ void ToolDetailDialog::loadTools() {
         m_table->setItem(i, 1, new QTableWidgetItem(tool.toolName));
         m_table->setItem(i, 2, new QTableWidgetItem(tool.spec));
 
-        const QString group = tool.machineGroupName.isEmpty()
-                              ? QStringLiteral("未分配") : tool.machineGroupName;
-        m_table->setItem(i, 3, new QTableWidgetItem(group));
-
         const QString posDisplay = StyleHelper::formatPosition(
             tool.cabinetName, tool.layer, tool.position);
         auto* posItem = new QTableWidgetItem(posDisplay);
         posItem->setTextAlignment(Qt::AlignCenter);
-        m_table->setItem(i, 4, posItem);
+        m_table->setItem(i, 3, posItem);
 
         // 基础状态文案与配色统一取公共映射；报损/送检按借用用途调整子状态
         const common::ToolStatus status = common::toToolStatus(tool.status);
@@ -171,56 +167,45 @@ void ToolDetailDialog::loadTools() {
             + StyleHelper::radius(StyleHelper::Token::RadiusSmall)
             + StyleHelper::fontSize(StyleHelper::Token::FontSmall)
             + QStringLiteral("font-weight:600;}"));
-        m_table->setCellWidget(i, 5, statusLabel);
+        m_table->setCellWidget(i, 4, statusLabel);
 
         const QString borrowerText = (status == common::ToolStatus::Borrowed && !borrower.isEmpty())
                                      ? borrower : QStringLiteral("--");
         auto* borrowerItem = new QTableWidgetItem(borrowerText);
         borrowerItem->setTextAlignment(Qt::AlignCenter);
-        m_table->setItem(i, 6, borrowerItem);
+        m_table->setItem(i, 5, borrowerItem);
         m_table->setRowHeight(i, StyleHelper::Token::ControlHeightTouch);
 
-        m_rows.append(RowEntry{airNo, group, statusText,
+        m_rows.append(RowEntry{airNo, statusText,
                                status == common::ToolStatus::Borrowed});
     }
 }
 
 /**
- * @brief 注册状态列与机组列的筛选控制器到自绘表头，选项从表格数据去重生成
+ * @brief 注册状态列的筛选控制器到自绘表头，选项从表格数据去重生成
  */
 void ToolDetailDialog::setupHeaderFilters() {
     QStringList statusOptions;
-    QStringList groupOptions;
     for (const RowEntry& row : m_rows) {
         if (!statusOptions.contains(row.status)) statusOptions.append(row.status);
-        if (!groupOptions.contains(row.groupName)) groupOptions.append(row.groupName);
     }
     statusOptions.sort(Qt::CaseInsensitive);
-    groupOptions.sort(Qt::CaseInsensitive);
 
     m_statusFilter = new TableHeaderFilter(QStringLiteral("状态"), m_table, true);
     m_statusFilter->setOptions(statusOptions);
     connect(m_statusFilter, &TableHeaderFilter::selectionChanged,
             this, &ToolDetailDialog::applyFilters);
 
-    m_groupFilter = new TableHeaderFilter(QStringLiteral("机组"), m_table, false);
-    m_groupFilter->setOptions(groupOptions);
-    connect(m_groupFilter, &TableHeaderFilter::selectionChanged,
-            this, &ToolDetailDialog::applyFilters);
-
     // 注册到自绘表头：由表头绘制三角并弹出筛选，控制器自身隐藏
-    m_filterHeader->setFilterColumn(3, m_groupFilter);
-    m_filterHeader->setFilterColumn(5, m_statusFilter);
-    m_groupFilter->hide();
+    m_filterHeader->setFilterColumn(4, m_statusFilter);
     m_statusFilter->hide();
 }
 
 /**
- * @brief 按状态与机组筛选条件隐藏不匹配的行，空条件表示不过滤
+ * @brief 按状态筛选条件隐藏不匹配的行，空条件表示不过滤
  */
 void ToolDetailDialog::applyFilters() {
     const QStringList statuses = m_statusFilter ? m_statusFilter->selected() : QStringList();
-    const QStringList groups = m_groupFilter ? m_groupFilter->selected() : QStringList();
     for (int i = 0; i < m_rows.size(); ++i) {
         const RowEntry& row = m_rows.at(i);
         // 筛选「已借出」时把报损/送检子状态一并纳入，与工具状态大类口径一致
@@ -228,7 +213,6 @@ void ToolDetailDialog::applyFilters() {
         const bool statusOk = statuses.isEmpty()
             || statuses.contains(row.status)
             || (statuses.contains(borrowedText) && row.borrowed);
-        const bool groupOk = groups.isEmpty() || groups.contains(row.groupName);
-        m_table->setRowHidden(i, !(statusOk && groupOk));
+        m_table->setRowHidden(i, !statusOk);
     }
 }

@@ -45,7 +45,7 @@ QTabBar::tab:selected { background: white; color: #4da3ff; border-bottom: 3px so
 QTabBar::tab:hover { background: #e8f0fe; }</string>
      </property>
      <property name="currentIndex">
-      <number>1</number>
+      <number>0</number>
      </property>
      <widget class="QWidget" name="checkinTab">
       <attribute name="title">
@@ -234,7 +234,7 @@ QHeaderView::section{background:#f8f9fb;color:#666;font-weight:600;font-size:14p
             </column>
             <column>
              <property name="text">
-              <string>位置（选工具自动带出）</string>
+              <string>位置</string>
              </property>
             </column>
             <column>
@@ -414,11 +414,6 @@ QPushButton:disabled { background: #cccccc; color: #888888; }</string>
          <column>
           <property name="text">
            <string>位置</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>供应商</string>
           </property>
          </column>
          <column>

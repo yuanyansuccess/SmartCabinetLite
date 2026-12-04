@@ -30,9 +30,10 @@ public:
     QJsonObject  findUserByRealName(const QString& name, int excludeUserId = 0);
     bool         updateFace(int userId, const QString& faceFeature);
     bool         deleteFace(int userId);
-    /// 查询所有已录入人脸的用户
+    /// 查询所有已录入人脸的用户（内置维护账号不参与人脸登录）
     /// @param activeOnly true=仅启用账户（登录匹配用）；false=全部未注销账户（录入查重用，
     ///                   禁用/待激活账户的人脸同样占用一张脸，防止账户重新启用后一张脸挂两户）
+    /// @return 元素含 userId、username、realName、faceFeature 的数组；无人脸数据时返回空数组
     QJsonArray   getAllFaceFeatures(bool activeOnly = true);
     bool         recordLoginSuccess(int userId);
 
@@ -40,10 +41,18 @@ public:
     // 实体类API（Controller层使用）
     // ═══════════════════════════════════════════════
     User         findUserById(int userId);
+    /// 分页查询用户实体列表
+    /// @param page 页码（从1开始）；pageSize 每页条数；keyword 姓名/账号模糊匹配；status 状态；role 角色
+    /// @param excludeHidden true=排除内置维护账号（用户管理列表用），false=包含（登录下拉用）
+    /// @return 用户实体列表
     QList<User>  findAllUsers(int page = 1, int pageSize = 20, const QString& keyword = "",
-                              const QString& status = "", const QString& role = "");
+                              const QString& status = "", const QString& role = "",
+                              bool excludeHidden = false);
+    /// 统计符合条件的用户数量（口径与 findAllUsers 一致）
+    /// @return 用户数量；始终排除 deleted 状态
     int          countUsers(const QString& keyword = "",
-                            const QString& status = "", const QString& role = "");
+                            const QString& status = "", const QString& role = "",
+                            bool excludeHidden = false);
     int          insertUser(const User& user);
     bool         updateUser(const User& user);
     bool         updateUserStatus(int userId, const QString& status);

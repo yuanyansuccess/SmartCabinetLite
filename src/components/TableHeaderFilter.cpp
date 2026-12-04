@@ -14,6 +14,7 @@
 #include <QEvent>
 #include <QHeaderView>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QPointer>
 
 namespace {
@@ -39,9 +40,9 @@ TableHeaderFilter::TableHeaderFilter(const QString& title, QWidget* parent, bool
     );
 
     createPopup(parent != nullptr ? parent->window() : nullptr);
+    qApp->installEventFilter(this);
 
     connect(this, &QPushButton::clicked, this, &TableHeaderFilter::togglePopup);
-    qApp->installEventFilter(this);
 }
 
 /**
@@ -135,8 +136,7 @@ void TableHeaderFilter::reset()
 void TableHeaderFilter::togglePopup()
 {
     if (m_popupShown) {
-        m_popup->hide();
-        m_popupShown = false;
+        closeActivePopup();
         return;
     }
     showPopupAt(mapToGlobal(QPoint(0, height() + 4)));
@@ -158,8 +158,10 @@ void TableHeaderFilter::showPopupAt(const QPoint& globalPos)
     }
     if (m_popup->parentWidget() != host) {
         m_popup->setParent(host);
-        m_popup->setWindowFlags(Qt::Widget);
     }
+    // 有 parent 的顶层 Tool 窗口：既属于模态框子对象树可接收点击，又独立于表格 Z-order
+    m_popup->setWindowFlags(Qt::FramelessWindowHint | Qt::Tool | Qt::WindowDoesNotAcceptFocus);
+    m_popup->setAttribute(Qt::WA_ShowWithoutActivating, true);
     if (m_popup->layout() == nullptr && !m_options.isEmpty()) {
         rebuildPopup();
     }
@@ -180,7 +182,7 @@ void TableHeaderFilter::showPopupAt(const QPoint& globalPos)
         const int above = globalPos.y() - m_popup->height() - 8;
         pos.setY(qMax(bounds.top(), above));
     }
-    m_popup->move(host->mapFromGlobal(pos));
+    m_popup->move(pos);
     m_popup->show();
     m_popup->raise();
     m_popupShown = true;
@@ -307,6 +309,51 @@ void TableHeaderFilter::onOptionToggled(bool checked)
 }
 
 /**
+ * @brief 全局事件过滤器：点击面板与表头以外的区域或按 Esc 时收起面板
+ * @param obj 事件来源对象
+ * @param event 事件对象
+ * @return 交回 Qt 默认处理
+ */
+bool TableHeaderFilter::eventFilter(QObject* obj, QEvent* event)
+{
+    if (!s_activeFilter || s_activeFilter.data() != this || !m_popupShown || m_popup == nullptr) {
+        return QPushButton::eventFilter(obj, event);
+    }
+    if (event->type() == QEvent::MouseButtonPress) {
+        auto* mouseEvent = static_cast<QMouseEvent*>(event);
+        const QPoint globalPos = mouseEvent->globalPosition().toPoint();
+        const bool inPopup = m_popup->rect().contains(m_popup->mapFromGlobal(globalPos));
+        const bool onSelf = rect().contains(mapFromGlobal(globalPos));
+        if (!inPopup && !onSelf && !isOnHeader(globalPos)) {
+            closeActivePopup();
+        }
+    } else if (event->type() == QEvent::KeyPress) {
+        auto* keyEvent = static_cast<QKeyEvent*>(event);
+        if (keyEvent->key() == Qt::Key_Escape) {
+            closeActivePopup();
+        }
+    }
+    return QPushButton::eventFilter(obj, event);
+}
+
+/**
+ * @brief 判断全局坐标是否落在任意表头视图内
+ * @param globalPos 屏幕全局坐标
+ * @return true=落在表头区域内，表头点击交给 FilterHeaderView 处理
+ */
+bool TableHeaderFilter::isOnHeader(const QPoint& globalPos) const
+{
+    QWidget* widget = QApplication::widgetAt(globalPos);
+    while (widget != nullptr) {
+        if (widget->inherits("QHeaderView")) {
+            return true;
+        }
+        widget = widget->parentWidget();
+    }
+    return false;
+}
+
+/**
  * @brief 清空全部已选值、关闭面板并通知调用方恢复显示全部
  */
 void TableHeaderFilter::onClearFilter()
@@ -315,42 +362,6 @@ void TableHeaderFilter::onClearFilter()
     setSelected(m_selected);
     closeActivePopup();
     emit selectionChanged(m_selected);
-}
-
-/**
- * @brief 点击面板与表头以外的区域时收起面板，按全局坐标判断不依赖事件对象类型
- * @param obj 事件来源对象
- * @param event 事件对象
- * @return 交回 Qt 默认处理
- */
-bool TableHeaderFilter::eventFilter(QObject* obj, QEvent* event)
-{
-    if (s_activeFilter == this && m_popupShown && m_popup != nullptr
-        && event->type() == QEvent::MouseButtonPress) {
-        auto* mouseEvent = static_cast<QMouseEvent*>(event);
-        const QPoint globalPos = mouseEvent->globalPosition().toPoint();
-        const bool inPopup = m_popup->rect().contains(m_popup->mapFromGlobal(globalPos));
-        if (!inPopup && !isOverHeader(globalPos)) {
-            closeActivePopup();
-        }
-    }
-    return QPushButton::eventFilter(obj, event);
-}
-
-/**
- * @brief 判断全局坐标是否落在表头上，表头点击交由 FilterHeaderView 处理，不在此收起
- * @param globalPos 屏幕全局坐标
- * @return 位于任一表头内返回 true
- */
-bool TableHeaderFilter::isOverHeader(const QPoint& globalPos) const
-{
-    for (QWidget* widget = QApplication::widgetAt(globalPos); widget != nullptr;
-         widget = widget->parentWidget()) {
-        if (qobject_cast<QHeaderView*>(widget) != nullptr) {
-            return true;
-        }
-    }
-    return false;
 }
 
 /**

@@ -26,6 +26,9 @@ class QTableWidget;  // 前置声明：仅指针使用，降低编译耦合
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QSet>
+#include <QHash>
+#include <QVariant>
+#include <QVector>
 #include <QPointer>
 #include "services/ToolService.h"  // 单据与实况比对（services 层，页面经中立结构调用）
 
@@ -97,6 +100,20 @@ private:
         bool borrowedOut = false; // true=该出库行是"已借出未归还"转出库（工具不在柜内，不需要开箱）
     };
 
+    // 工具下拉完整选项缓存：删除重复项后仍可恢复，避免每次改选都重查数据库
+    struct ToolOption {
+        QString code;        // 工具编号（行间去重键）
+        QString text;        // 下拉显示文案
+        QVariant id;         // 出库=mappingId，入库=toolId
+        QString spec;        // 规格
+        bool borrowedOut = false; // 借出转出库标记
+    };
+    struct ToolOptionsCache {
+        QString placeholder;        // 首行提示文案
+        QVector<ToolOption> options; // 完整工具选项
+    };
+    QHash<QComboBox*, ToolOptionsCache> m_toolOptionsCache;
+
     void setupUI();
     void loadLocalMachineGroup();      // 读取本机组信息回填界面
     void loadCheckinRecords();         // 加载入库历史记录
@@ -106,6 +123,7 @@ private:
     void appendOrderRow(const QString& type);            // 向单据表格追加一行
     void appendInRowForTool(int toolId);                 // 追加一行入库指令并预选指定工具（已有该工具行则跳过）
     void reloadToolOptions(int row);                     // 按行类型重载该行工具下拉
+    void applyUsedToolFilter();                          // 从其它行下拉中移除已选工具，删除后可恢复
     void updateRowPosition(int row);                     // 行内选工具后自动带出位置
     int  rowOfWidget(QWidget* w);                        // 查找单元格控件所在行号
     QList<OrderRow> collectOrderItems(QString& errorMsg); // 收集并校验单据，失败返回空列表

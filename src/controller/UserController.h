@@ -18,8 +18,11 @@ public:
 
     struct PageResult { QList<User> list; int total = 0; int page = 1; int pageSize = 20; };
 
+    /// 分页查询用户列表
+    /// @param excludeHidden true=排除内置维护账号（用户管理列表用），false=包含（登录下拉用）
     PageResult  getUserList(int page, int pageSize, const QString& keyword = "",
-                            const QString& status = "", const QString& role = "");
+                            const QString& status = "", const QString& role = "",
+                            bool excludeHidden = false);
     User        getUserById(int userId);
     /// 判断姓名是否已被其他未注销账户占用（禁用账户同样占用）
     /// @param name 待检查的姓名

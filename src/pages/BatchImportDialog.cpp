@@ -37,13 +37,13 @@ static QStringList parseCsvLine(const QString& line)
     QString field;
     bool inQuotes = false;
 
-    for (int i = 0; i < line.size(); ++i) {
-        QChar ch = line[i];
+    for (int charIndex = 0; charIndex < line.size(); ++charIndex) {
+        QChar ch = line[charIndex];
         if (inQuotes) {
             if (ch == '"') {
-                if (i + 1 < line.size() && line[i + 1] == '"') {
+                if (charIndex + 1 < line.size() && line[charIndex + 1] == '"') {
                     field += '"';
-                    ++i;
+                    ++charIndex;
                 } else {
                     inQuotes = false;
                 }
@@ -100,7 +100,7 @@ static bool convertXlsxToCsv(const QString& xlsxPath, QString& csvPath)
         "} finally {"
         "  $excel.Quit();"
         "  [System.Runtime.Interopservices.Marshal]::ReleaseComObject($excel) | Out-Null;"
-        "  exit ( $success ? 0 : 1 );"
+        "  if ($success) { exit 0 } else { exit 1 }"
         "}"
     ).arg(QDir::toNativeSeparators(xlsxPath), QDir::toNativeSeparators(csvPath));
 
@@ -115,11 +115,10 @@ static bool convertXlsxToCsv(const QString& xlsxPath, QString& csvPath)
 }
 #endif
 
-// 模板表头（3列，不含人脸录入）
+// 模板必需表头（姓名、角色）；状态列仅用于兼容旧模板
 const QStringList BatchImportDialog::TEMPLATE_HEADERS = {
     QStringLiteral("姓名"),
-    QStringLiteral("角色"),
-    QStringLiteral("状态")
+    QStringLiteral("角色")
 };
 
 const QMap<QString, QString> BatchImportDialog::ROLE_MAP = {
@@ -285,48 +284,64 @@ void BatchImportDialog::onDownloadTemplate()
         QProcess::startDetached("xdg-open", {filePath});
 #endif
     } else {
-        MessageDialog::showError(this, QStringLiteral("错误"), QStringLiteral("模板生成失败，请重试"));
+        MessageDialog::showError(this, QStringLiteral("错误"),
+            QStringLiteral("模板生成失败，请确认文件未被 Excel/WPS 打开，或更换保存位置后重试"));
     }
 }
 
 /**
- * @brief 生成导入模板文件
- * @param filePath 模板保存路径
- * @return true=生成成功
+ * @brief 生成导入模板文件；同名文件被 Excel/WPS 占用时自动改用带序号的文件名
+ * @param filePath 模板保存路径，成功时回写实际写入的路径
+ * @return true=生成成功；false=所有候选路径均无法写入
  */
-bool BatchImportDialog::generateTemplate(const QString& filePath)
+bool BatchImportDialog::generateTemplate(QString& filePath)
 {
     // 磁盘容量保护：可用比例不足时先静默清理最旧的导入模板文件，用户无感知
     DiskGuard::ensureFreePercentForFile(filePath, { QStringLiteral("用户导入模板*.csv") });
 
-    QFile file(filePath);
-    // 直接以 UTF-8 字节流写入：QTextStream 在中文 Windows 默认 GBK，会产生非 UTF-8 文件
-    if (!file.open(QIODevice::WriteOnly)) {
-        return false;
+    const QFileInfo targetInfo(filePath);
+    const QString suffix = targetInfo.suffix().isEmpty()
+        ? QStringLiteral("csv") : targetInfo.suffix();
+    const QString directory = targetInfo.absolutePath();
+    const QString baseName = targetInfo.completeBaseName();
+
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        QString candidate = filePath;
+        if (attempt > 0) {
+            candidate = directory + "/" + baseName + "_" + QString::number(attempt) + "." + suffix;
+        }
+
+        QFile file(candidate);
+        // 直接以 UTF-8 字节流写入：QTextStream 在中文 Windows 默认 GBK，会产生非 UTF-8 文件
+        if (!file.open(QIODevice::WriteOnly)) {
+            qWarning() << "[BatchImportDialog] 模板写入失败:" << candidate << file.errorString();
+            continue;
+        }
+
+        // UTF-8 BOM
+        file.write("\xEF\xBB\xBF");
+
+        QStringList escapedHeaders;
+        for (const auto& header : TEMPLATE_HEADERS) {
+            escapedHeaders.append(csvEscape(header));
+        }
+        file.write((escapedHeaders.join(",") + "\n").toUtf8());
+
+        // 生成5行示例数据：姓名/角色，用户可直接修改或删除示例行
+        QStringList exampleNames = {
+            QStringLiteral("张三"), QStringLiteral("李四"), QStringLiteral("王五"),
+            QStringLiteral("赵六"), QStringLiteral("钱七")
+        };
+        for (int index = 0; index < 5; ++index) {
+            file.write((csvEscape(exampleNames[index]) + ","
+                + csvEscape(QStringLiteral("普通用户")) + "\n").toUtf8());
+        }
+
+        file.close();
+        filePath = candidate;
+        return true;
     }
-
-    // UTF-8 BOM
-    file.write("\xEF\xBB\xBF");
-
-    QStringList escapedHeaders;
-    for (const auto& h : TEMPLATE_HEADERS) {
-        escapedHeaders.append(csvEscape(h));
-    }
-    file.write((escapedHeaders.join(",") + "\n").toUtf8());
-
-    // 生成5行示例数据：姓名/角色/状态，用户可直接修改或删除示例行
-    QStringList exampleNames = {
-        QStringLiteral("张三"), QStringLiteral("李四"), QStringLiteral("王五"),
-        QStringLiteral("赵六"), QStringLiteral("钱七")
-    };
-    for (int i = 0; i < 5; ++i) {
-        file.write((csvEscape(exampleNames[i]) + ","
-            + csvEscape(QStringLiteral("普通用户")) + ","
-            + csvEscape(QStringLiteral("启用")) + "\n").toUtf8());
-    }
-
-    file.close();
-    return true;
+    return false;
 }
 
 /**
@@ -373,8 +388,8 @@ void BatchImportDialog::onConfirm()
     if (!result.errors.isEmpty()) {
         QString errorMsg = QStringLiteral("文件校验发现 %1 个问题：\n\n").arg(result.errors.size());
         int showCount = qMin(result.errors.size(), 8);
-        for (int i = 0; i < showCount; ++i) {
-            errorMsg += QStringLiteral("  · %1\n").arg(result.errors[i]);
+        for (int index = 0; index < showCount; ++index) {
+            errorMsg += QStringLiteral("  · %1\n").arg(result.errors[index]);
         }
         if (result.errors.size() > 8) {
             errorMsg += QStringLiteral("  ... 还有 %1 条错误\n").arg(result.errors.size() - 8);
@@ -409,11 +424,11 @@ void BatchImportDialog::onConfirm()
     // 禁用账户同样占用姓名；注销账户不占用，口径与 findUserByRealName 一致
     QStringList existingNames;
     UserController::PageResult allUsers = ctrl.getUserList(1, SC::PAGE_SIZE_UNLIMITED);
-    for (const auto& u : allUsers.list) {
-        if (u.status == SC::USER_DELETED) {
+    for (const auto& existingUser : allUsers.list) {
+        if (existingUser.status == SC::USER_DELETED) {
             continue;
         }
-        existingNames.append(u.realName.trimmed());
+        existingNames.append(existingUser.realName.trimmed());
     }
 
     for (const auto& row : m_parsedRows) {
@@ -435,9 +450,7 @@ void BatchImportDialog::onConfirm()
             successCount++;
             existingNames.append(row.realName);
         } else {
-            // createUser返回-1但前面已校验过重复，说明是数据库层面错误
-            // 诊断日志已在UserController::createUser中打印
-            importErrors.append(QStringLiteral("第%1行：%2 导入失败（数据库写入异常，请查看日志）")
+            importErrors.append(QStringLiteral("第%1行：%2 导入失败（姓名可能已存在，或数据库写入异常）")
                 .arg(row.lineNumber).arg(row.realName));
         }
     }
@@ -451,8 +464,8 @@ void BatchImportDialog::onConfirm()
             QString partialMsg = QStringLiteral("成功导入 %1/%2 条用户").arg(successCount).arg(m_parsedRows.size());
             if (!importErrors.isEmpty()) {
                 partialMsg += QStringLiteral("\n\n失败详情：\n");
-                for (int i = 0; i < qMin(importErrors.size(), 5); ++i) {
-                    partialMsg += QStringLiteral("  · %1\n").arg(importErrors[i]);
+                for (int index = 0; index < qMin(importErrors.size(), 5); ++index) {
+                    partialMsg += QStringLiteral("  · %1\n").arg(importErrors[index]);
                 }
                 if (importErrors.size() > 5)
                     partialMsg += QStringLiteral("  ... 还有 %1 条错误\n").arg(importErrors.size() - 5);
@@ -465,8 +478,8 @@ void BatchImportDialog::onConfirm()
         QString errorMsg;
         if (!importErrors.isEmpty()) {
             errorMsg = QStringLiteral("共 %1 条全部导入失败：\n\n").arg(importErrors.size());
-            for (int i = 0; i < qMin(importErrors.size(), 8); ++i) {
-                errorMsg += QStringLiteral("  · %1\n").arg(importErrors[i]);
+            for (int index = 0; index < qMin(importErrors.size(), 8); ++index) {
+                errorMsg += QStringLiteral("  · %1\n").arg(importErrors[index]);
             }
             if (importErrors.size() > 8)
                 errorMsg += QStringLiteral("  ... 还有 %1 条错误\n").arg(importErrors.size() - 8);
@@ -487,9 +500,9 @@ void BatchImportDialog::onCancel()
 }
 
 /**
- * @brief
- * @param headers 表头字段列表
- * @return 操作是否成功（true=成功，false=失败）
+ * @brief 校验文件表头是否包含姓名与角色两列
+ * @param headers 文件首行解析出的表头字段列表
+ * @return true=包含全部必需列；false=缺少必需列
  */
 bool BatchImportDialog::validateHeaders(const QStringList& headers)
 {
@@ -510,9 +523,9 @@ bool BatchImportDialog::validateHeaders(const QStringList& headers)
 }
 
 /**
- * @brief
- * @param row 表格行号（从 0 开始）
- * @return 返回生成的字符串（失败时可能为空串）
+ * @brief 校验单行导入数据的姓名、角色与状态是否合法
+ * @param row 待校验的导入行（含姓名、角色、状态和文件行号）
+ * @return 空串=校验通过；非空=带行号的具体错误说明
  */
 QString BatchImportDialog::validateRow(const ImportRow& row)
 {
@@ -534,9 +547,9 @@ QString BatchImportDialog::validateRow(const ImportRow& row)
 }
 
 /**
- * @brief
+ * @brief 读取模板文件并逐行校验，合法数据写入 m_parsedRows
  * @param filePath 待读取的文件完整路径
- * @return 导入结果（含是否成功与错误信息）
+ * @return 导入结果（含成功条数、失败条数与逐行错误信息）
  */
 ImportResult BatchImportDialog::parseExcel(const QString& filePath)
 {
@@ -589,8 +602,11 @@ ImportResult BatchImportDialog::parseExcel(const QString& filePath)
         // UTF-16 BE BOM
         QByteArray swapped;
         swapped.resize(raw.size() - 2);
-        for (int i = 2; i < raw.size(); i += 2) {
-            if (i + 1 < raw.size()) { swapped[i - 2] = raw[i + 1]; swapped[i - 1] = raw[i]; }
+        for (int byteIndex = 2; byteIndex < raw.size(); byteIndex += 2) {
+            if (byteIndex + 1 < raw.size()) {
+                swapped[byteIndex - 2] = raw[byteIndex + 1];
+                swapped[byteIndex - 1] = raw[byteIndex];
+            }
         }
         content = QString::fromUtf16(reinterpret_cast<const char16_t*>(swapped.constData()), swapped.size() / 2);
     } else {
@@ -621,8 +637,8 @@ ImportResult BatchImportDialog::parseExcel(const QString& filePath)
     }
 
     QMap<QString, int> colIndex;
-    for (int i = 0; i < headers.size(); ++i) {
-        colIndex[headers[i].trimmed()] = i;
+    for (int columnIndex = 0; columnIndex < headers.size(); ++columnIndex) {
+        colIndex[headers[columnIndex].trimmed()] = columnIndex;
     }
 
     for (int lineIdx = 1; lineIdx < allLines.size(); ++lineIdx) {
@@ -630,12 +646,18 @@ ImportResult BatchImportDialog::parseExcel(const QString& filePath)
         if (line.trimmed().isEmpty()) continue;
 
         QStringList fields = parseCsvLine(line);
-        if (fields.size() < TEMPLATE_HEADERS.size()) continue;
+        if (fields.size() < TEMPLATE_HEADERS.size()) {
+            result.errors.append(QStringLiteral("第%1行：列数不足，请检查引号是否成对、姓名与角色是否填写")
+                .arg(lineIdx + 1));
+            result.failCount++;
+            continue;
+        }
 
         ImportRow row;
         row.lineNumber = lineIdx + 1;
         row.realName   = fields.value(colIndex.value(QStringLiteral("姓名"), 0)).trimmed();
         row.role       = fields.value(colIndex.value(QStringLiteral("角色"), 1)).trimmed();
+        // 状态列在模板中可省略，未填写时按启用处理
         row.status     = fields.value(colIndex.value(QStringLiteral("状态"), 2), "启用").trimmed();
 
         QString err = validateRow(row);

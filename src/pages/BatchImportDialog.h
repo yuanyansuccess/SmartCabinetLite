@@ -4,7 +4,7 @@
  * @author 袁燕
  * @date 2026-06-26
  * @说明 美观的圆角模态对话框，支持：
- *   1) 下载CSV模板（姓名/角色/状态）
+ *   1) 下载CSV模板（姓名/角色）
  *   2) 上传已编辑的Excel/CSV文件
  *   3) 模板格式校验 + 逐行数据校验
  *   4) 批量入库并刷新用户列表
@@ -26,7 +26,7 @@
 struct ImportRow {
     QString realName;    // 姓名（登录账号）
     QString role;        // 角色 (管理员/普通用户)
-    QString status;      // 状态 (启用/禁用)
+    QString status;      // 状态 (启用/禁用；模板未填写时按启用处理)
     int     lineNumber = 0;  // Excel行号(用于报错定位)
 };
 
@@ -57,8 +57,8 @@ private slots:
     void onCancel();
 
 private:
-    /** 生成CSV模板文件（UTF-8 BOM，Excel/WPS兼容） */
-    bool generateTemplate(const QString& filePath);
+    /** 生成CSV模板文件（UTF-8 BOM）；同名文件被占用时自动换名并把实际路径写回 filePath */
+    bool generateTemplate(QString& filePath);
 
     /** 解析文件并校验格式 */
     ImportResult parseExcel(const QString& filePath);
@@ -79,7 +79,7 @@ private:
     QString          m_filePath;
     QList<ImportRow> m_parsedRows;
 
-    // 模板列名（不含人脸录入）
+    // 模板必需列名（姓名、角色）；状态列仅用于兼容旧模板
     static const QStringList TEMPLATE_HEADERS;
     // 角色映射
     static const QMap<QString, QString> ROLE_MAP;

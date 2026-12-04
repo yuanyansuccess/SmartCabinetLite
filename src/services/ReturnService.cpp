@@ -37,6 +37,7 @@ ReturnService::Result ReturnService::returnTools(const QList<int>& recordIds, in
     QStringList failedNames;
     // 逾期明细先在事务内收集，整批成功后统一写告警，避免回滚后留下假告警
     struct OverdueEntry {
+        int recordId;
         int userId;
         int toolId;
         QString message;
@@ -126,11 +127,12 @@ ReturnService::Result ReturnService::returnTools(const QList<int>& recordIds, in
             // 逾期归还写入操作告警：关联借用人（取记录里的借用人，非本次归还操作人）与工具
             if (isOverdue) {
                 OverdueEntry entry;
+                entry.recordId = recId;
                 entry.userId = rec["userId"].toInt();
                 entry.toolId = toolId;
-                entry.message = QStringLiteral("工具「%1」编号[%2] 归还%3，借用人：%4")
+                entry.message = QStringLiteral("工具「%1」编号[%2] 归还%3，借用人：%4（记录#%5）")
                     .arg(rec["toolName"].toString(), rec["toolCode"].toString(), overdueDetail,
-                         rec["userName"].toString());
+                         rec["userName"].toString()).arg(recId);
                 overdueEntries.append(entry);
             }
             ++r.count;
@@ -154,7 +156,8 @@ ReturnService::Result ReturnService::returnTools(const QList<int>& recordIds, in
 
     // 整批归还成功后统一落逾期操作告警；告警写入失败只记日志，不翻转归还结果
     for (const OverdueEntry& entry : overdueEntries) {
-        AlertService().recordOverdueAlert(entry.userId, entry.toolId, entry.message);
+        AlertService().recordOverdueAlert(entry.userId, entry.toolId, entry.message,
+                                          QStringLiteral("记录#%1").arg(entry.recordId));
     }
 
     r.success = (r.count == recordIds.size());

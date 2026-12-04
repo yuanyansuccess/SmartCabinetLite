@@ -10,11 +10,14 @@
 #include <QIcon>
 #include <QStyleFactory>
 #include <QMessageBox>
+#include <QMetaObject>
 #include "common/AppConfig.h"
 #include "common/DatabaseManager.h"
+#include "common/DiskSpaceGuard.h"
 #include "common/Logger.h"
 #include "components/DeepFaceExtractor.h"
 #include "comm/EdgeService.h"
+#include "services/AlertService.h"
 #include "utils/DeviceProfile.h"
 #include "MainWindow.h"
 
@@ -66,6 +69,16 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     qInfo() << "Database initialized successfully, connected:" << db.isConnected();
+
+    // 磁盘空间不足事件由容量保护模块投递，数据库就绪后转成系统告警；
+    // 用事件循环投递，避免日志回调线程内同步写库
+    DiskGuard::setLowSpaceHandler([](const DiskGuard::LowSpaceInfo& info) {
+        QMetaObject::invokeMethod(qApp, [info]() {
+            AlertService().recordDiskSpaceAlert(info.directory, info.freePercent,
+                                                info.minFreePercent, info.deletedFiles,
+                                                info.freedBytes);
+        }, Qt::QueuedConnection);
+    });
 
     // ── 设置程序图标 ──
     // 窗口标题栏图标用公司logo，exe图标用专业工具图标(app.rc控制)

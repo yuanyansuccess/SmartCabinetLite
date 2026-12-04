@@ -759,7 +759,8 @@ void CabinetSessionDialog::applyResult()
     // 错放属于操作告警：结果页提示之外再写一条，运维在"明细查询"入口能查到
     if (!misplacedTips.isEmpty()) {
         AlertService().recordVerifyAlert(m_userId, 0,
-            QStringLiteral("借用归还会话检测到错放：") + misplacedTips.join(QStringLiteral("；")));
+            QStringLiteral("借用归还会话检测到错放：") + misplacedTips.join(QStringLiteral("；")),
+            SC::ALERT_ENTRY_BORROW_RETURN);
     }
 
     fillResultUI();

@@ -243,6 +243,58 @@ QJsonObject RecordDAO::findAll(int userId, int toolId, const QString& status,
 }
 
 /**
+ * @brief 查询到期未还的借用记录（借用中/已逾期，且截止已过）
+ * @param overdueHours 无预计归还时间时的兜底小时数
+ * @return 记录数组，每项含 recordId/userId/toolId/toolName/toolCode/userName/flowNo/
+ *         borrowTime/expectedReturnTime/deadline/overdueDetail；查询失败返回空数组
+ */
+QJsonArray RecordDAO::findOverdueBorrowingRecords(int overdueHours) {
+    const QString sql = QStringLiteral(
+        "SELECT r.record_id, r.flow_no, r.tool_id, r.user_id, "
+        "r.borrow_time, r.expected_return_time, "
+        "ti.tool_name, ti.tool_code, u.real_name AS user_name, "
+        "CASE WHEN r.expected_return_time IS NOT NULL AND r.expected_return_time <> '' "
+        "THEN TIMESTAMPDIFF(MINUTE, r.expected_return_time, NOW()) "
+        "ELSE TIMESTAMPDIFF(MINUTE, r.borrow_time, NOW()) - ")
+        + QString::number(overdueHours) + QStringLiteral(
+        " * 60 END AS late_minutes "
+        "FROM tool_borrow_record r "
+        "LEFT JOIN tool_info ti ON r.tool_id = ti.tool_id "
+        "LEFT JOIN sys_user u ON r.user_id = u.user_id "
+        "WHERE r.status IN (?, ?) "
+        "AND ((r.expected_return_time IS NOT NULL AND r.expected_return_time <> '' "
+        "AND r.expected_return_time < NOW()) "
+        "OR ((r.expected_return_time IS NULL OR r.expected_return_time = '') "
+        "AND TIMESTAMPDIFF(HOUR, r.borrow_time, NOW()) > ?)) "
+        "ORDER BY r.borrow_time DESC");
+    QSqlQuery result = query(sql, {SC::RECORD_BORROWING, SC::RECORD_OVERDUE, overdueHours});
+    QJsonArray records;
+    while (result.next()) {
+        const QString expectedText = result.value("expected_return_time").toString();
+        const QString borrowText = result.value("borrow_time").toString();
+        const qint64 lateMinutes = result.value("late_minutes").toLongLong();
+        const QString overdueDetail = lateMinutes >= 60
+            ? QStringLiteral("超期 %1 小时%2").arg(lateMinutes / 60)
+                .arg(lateMinutes % 60 > 0 ? QStringLiteral("%1 分钟").arg(lateMinutes % 60) : QString())
+            : QStringLiteral("超期 %1 分钟").arg(lateMinutes);
+        QJsonObject item;
+        item["recordId"]           = result.value("record_id").toInt();
+        item["userId"]             = result.value("user_id").toInt();
+        item["toolId"]             = result.value("tool_id").toInt();
+        item["toolName"]           = result.value("tool_name").toString();
+        item["toolCode"]           = result.value("tool_code").toString();
+        item["userName"]           = result.value("user_name").toString();
+        item["flowNo"]             = result.value("flow_no").toString();
+        item["borrowTime"]         = borrowText;
+        item["expectedReturnTime"] = expectedText;
+        item["deadline"]           = expectedText;
+        item["overdueDetail"]      = overdueDetail;
+        records.append(item);
+    }
+    return records;
+}
+
+/**
  * @brief 按工具ID查询其借用记录（工具详情页用）
  * @param toolId 工具ID
  * @param limit 最多返回条数（默认5）

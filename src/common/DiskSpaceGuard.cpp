@@ -23,13 +23,69 @@ QMutex g_mutex;
 // 每个目录上一次执行清理的时间戳(毫秒)：清理后仍不达标的目录，间隔内直接放行不再扫描
 QHash<QString, qint64> g_lastCleanupMsec;
 
+// 磁盘低空间通知状态：按磁盘分区去重，避免同一块盘的多个目录重复写告警
+QMutex g_alertMutex;
+QHash<QString, bool> g_lowSpaceState;
+QHash<QString, qint64> g_lastDiskAlertMsec;
+LowSpaceHandler g_lowSpaceHandler;
+
 /// 当前 Unix 时间戳(毫秒)
 qint64 nowMsec()
 {
     return QDateTime::currentMSecsSinceEpoch();
 }
 
+/// 取目标目录所在分区的标识；磁盘信息不可用时退回目录绝对路径
+QString storageKeyOf(const QString& targetDir)
+{
+    QStorageInfo info(targetDir);
+    return info.isValid() ? info.rootPath() : QDir(targetDir).absolutePath();
+}
+
+/// 磁盘可用比例恢复达标时清除低空间状态，下一次不足可重新通知
+void markSpaceAvailable(const QString& targetDir)
+{
+    QMutexLocker lock(&g_alertMutex);
+    g_lowSpaceState[storageKeyOf(targetDir)] = false;
+}
+
+/// 状态从未不足翻转为不足、或持续不足达到重复提醒间隔时投递一次通知
+void notifyLowSpace(const QString& targetDir, const CleanupResult& result, int minFreePercent)
+{
+    if (result.freePercent < 0 || result.freePercent >= minFreePercent) return;
+
+    const QString key = storageKeyOf(targetDir);
+    const qint64 now  = nowMsec();
+    LowSpaceInfo info;
+    info.directory     = targetDir;
+    info.freePercent   = result.freePercent;
+    info.minFreePercent = minFreePercent;
+    info.deletedFiles  = result.deletedFiles;
+    info.freedBytes    = result.freedBytes;
+
+    bool needNotify = false;
+    LowSpaceHandler handler;
+    {
+        QMutexLocker lock(&g_alertMutex);
+        const bool wasLow = g_lowSpaceState.value(key, false);
+        const qint64 lastAlert = g_lastDiskAlertMsec.value(key, 0);
+        needNotify = !wasLow || (now - lastAlert >= SC::DISK_ALERT_REALERT_INTERVAL_MS);
+        g_lowSpaceState[key] = true;
+        if (needNotify) {
+            g_lastDiskAlertMsec[key] = now;
+            handler = g_lowSpaceHandler;
+        }
+    }
+    if (needNotify && handler) handler(info);
+}
+
 }  // namespace
+
+void setLowSpaceHandler(LowSpaceHandler handler)
+{
+    QMutexLocker lock(&g_alertMutex);
+    g_lowSpaceHandler = handler;
+}
 
 int freePercentOf(const QString& path)
 {
@@ -62,6 +118,7 @@ CleanupResult ensureFreePercent(const QString& targetDir,
     result.freePercent = freePercent;
     if (freePercent < 0 || freePercent >= minFreePercent) {
         // 磁盘信息读不出来（网络盘或权限受限）时先放行，真写不进去由写文件那一步负责报错
+        if (freePercent >= minFreePercent) markSpaceAvailable(targetDir);
         result.spaceOk = true;
         return result;
     }
@@ -74,6 +131,7 @@ CleanupResult ensureFreePercent(const QString& targetDir,
     const auto it     = g_lastCleanupMsec.constFind(key);
     if (it != g_lastCleanupMsec.constEnd() && now - it.value() < SC::DISK_CLEANUP_INTERVAL_MS) {
         result.spaceOk = false;
+        notifyLowSpace(targetDir, result, minFreePercent);
         return result;
     }
     g_lastCleanupMsec[key] = now;
@@ -106,6 +164,7 @@ CleanupResult ensureFreePercent(const QString& targetDir,
 
     result.freePercent = freePercentOf(targetDir);
     result.spaceOk     = (result.freePercent < 0) || (result.freePercent >= minFreePercent);
+    notifyLowSpace(targetDir, result, minFreePercent);
     return result;
 }
 

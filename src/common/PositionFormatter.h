@@ -49,4 +49,14 @@ inline QString normalizePosition(const QString& raw)
     return pos;
 }
 
+/// 去掉任意文本中所有货位前的柜号字母前缀，用于告警内容等固化文本显示
+/// @param text 可能含 A-01-02 这类货位的任意文本
+/// @return 去掉货位柜号前缀后的文本，如 应位于01-02（历史数据同样适用）
+inline QString stripCabinetPrefix(const QString& text)
+{
+    QString result = text;
+    result.remove(QRegularExpression(QStringLiteral("[A-Za-z]-(?=[0-9]{2}-[0-9]{2})")));
+    return result;
+}
+
 } // namespace common

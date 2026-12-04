@@ -57,7 +57,7 @@ public:
     // ═══════════════════════════════════════════════
     bool    backupAutoEnabled() const;
     void    setBackupAutoEnabled(bool v);
-    int     backupPeriod() const;       // 0=每日, 1=每周一, 2=每周日（与UI按钮文字一致）
+    int     backupPeriod() const;       // 自动备份周期：距上次备份的天数（1~365）
     void    setBackupPeriod(int v);
     QString backupPath() const;
     void    setBackupPath(const QString& v);

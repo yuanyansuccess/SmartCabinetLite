@@ -36,12 +36,24 @@
 #include <QDateTime>  // 记录时间简化格式化
 
 namespace {
+// 工具下拉项的去重标识角色：出库项主键是位置ID，入库项主键是工具ID，统一按编号去重
+constexpr int ToolCodeRole = Qt::UserRole + 3;
+
 /// 记录时间简化显示：ISO原串"2026-10-16T17:04:23" → "2026-10-16 17:04"
 /// 去掉T与秒：麒麟1024x768下时间列更紧凑易读；解析失败回退原串
 QString formatRecordTime(const QString& iso) {
     QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
     if (!dt.isValid()) dt = QDateTime::fromString(iso, Qt::ISODateWithMs);
     return dt.isValid() ? dt.toString(SC::DATE_TIME_FORMAT) : iso;
+}
+
+/// 取下拉项的工具编号；未附带角色时从"编号 - 名称"文案中取编号
+QString toolCodeAt(QComboBox* combo, int index) {
+    if (!combo || index < 0 || index >= combo->count()) return QString();
+    if (combo->itemData(index).toInt() <= 0) return QString();  // 提示项不参与去重
+    const QString code = combo->itemData(index, ToolCodeRole).toString();
+    if (!code.isEmpty()) return code;
+    return combo->itemText(index).section(QStringLiteral(" - "), 0, 0);
 }
 }
 
@@ -99,26 +111,26 @@ void ToolCheckinPage::setupUI() {
     m_orderTable->setColumnWidth(0, 110);   // 类型
     m_orderTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_orderTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_orderTable->setColumnWidth(2, 150);   // 规格（选工具后自动带出）
+    m_orderTable->setColumnWidth(2, 150);   // 规格
     m_orderTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
     m_orderTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
     m_orderTable->setColumnWidth(4, 90);    // 操作
     m_orderTable->verticalHeader()->setMinimumSectionSize(56);
 
     // 入库记录表格列宽：时间按内容自适应(麒麟字体渲染较宽,固定150会截断)，
-    // 名称/编号/位置Stretch，供应商/操作人Fixed
+    // 名称/编号/位置Stretch，末列操作人Fixed
     m_recordTable->horizontalHeader()->setStretchLastSection(false);
-    for (int i = 0; i < 6; i++) {
-        if (i == 4 || i == 5) {
-            m_recordTable->horizontalHeader()->setSectionResizeMode(i, QHeaderView::Fixed);
-        } else if (i == 0) {
+    const int recordColumnCount = m_recordTable->columnCount();
+    for (int i = 0; i < recordColumnCount; ++i) {
+        if (i == 0) {
             m_recordTable->horizontalHeader()->setSectionResizeMode(i, QHeaderView::ResizeToContents);
+        } else if (i == recordColumnCount - 1) {
+            m_recordTable->horizontalHeader()->setSectionResizeMode(i, QHeaderView::Fixed);
+            m_recordTable->setColumnWidth(i, 90);
         } else {
             m_recordTable->horizontalHeader()->setSectionResizeMode(i, QHeaderView::Stretch);
         }
     }
-    m_recordTable->setColumnWidth(4, 120);  // 供应商
-    m_recordTable->setColumnWidth(5, 90);   // 操作人
     m_recordTable->verticalHeader()->setMinimumSectionSize(48);
 
     // 出库记录表格列宽：时间/名称/编号Stretch，操作人Fixed
@@ -184,10 +196,7 @@ void ToolCheckinPage::loadLocalMachineGroup() {
 
     m_localMachineGroupId = groupId;
     QString groupName = mg["groupName"].toString();
-    QString deptName = mg["deptName"].toString();
-    QString displayText = groupName;
-    if (!deptName.isEmpty()) displayText += QStringLiteral("（%1）").arg(deptName);
-    m_machineGroupLabel->setText(displayText);
+    m_machineGroupLabel->setText(groupName);
     m_machineGroupLabel->setStyleSheet(QString(
         "" + StyleHelper::fontSize(StyleHelper::Token::FontLabel) + ";font-weight:600;color:%1;"
         "background:#e8f5e9;border:1px solid #a5d6a7;border-radius:10px;padding:8px 14px;"
@@ -420,7 +429,7 @@ void ToolCheckinPage::appendOrderRow(const QString& type) {
     toolCombo->setStyleSheet(StyleHelper::tableComboBox());
     m_orderTable->setCellWidget(row, 1, toolCombo);
     connect(toolCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-        [this, toolCombo]() { updateRowPosition(rowOfWidget(toolCombo)); });
+        [this, toolCombo]() { applyUsedToolFilter(); });
 
     // 列2：规格（选工具后自动带出，只读展示）
     auto* specItem = new QTableWidgetItem(QStringLiteral("--"));
@@ -442,8 +451,10 @@ void ToolCheckinPage::appendOrderRow(const QString& type) {
     connect(delBtn, &QPushButton::clicked, this, [this, delBtn]() {
         int r = rowOfWidget(delBtn);
         if (r >= 0) {
+            m_toolOptionsCache.remove(qobject_cast<QComboBox*>(m_orderTable->cellWidget(r, 1)));
             m_orderTable->removeRow(r);
             m_errorLabel->setVisible(false);
+            applyUsedToolFilter();
         }
     });
 
@@ -493,6 +504,8 @@ void ToolCheckinPage::reloadToolOptions(int row) {
             toolCombo->addItem(text, t["mappingId"].toInt());
             // 规格随下拉项带出（Qt::UserRole+1），选工具时无需再查库
             toolCombo->setItemData(toolCombo->count() - 1, t["spec"].toString(), Qt::UserRole + 1);
+            // 工具编号用于单据行之间去重（Qt::UserRole+3）
+            toolCombo->setItemData(toolCombo->count() - 1, t["toolCode"].toString(), ToolCodeRole);
         }
         // 已借出未归还的工具同样可转出库：它们不在柜内，整单只有这类行时不需要开箱
         QJsonArray borrowed = toolDao.findBorrowedOutPositions(m_localMachineGroupId);
@@ -511,6 +524,8 @@ void ToolCheckinPage::reloadToolOptions(int row) {
             toolCombo->setItemData(toolCombo->count() - 1, t["spec"].toString(), Qt::UserRole + 1);
             // 借出标记（Qt::UserRole+2）：告诉收集环节这一行是"借出转出库"
             toolCombo->setItemData(toolCombo->count() - 1, true, Qt::UserRole + 2);
+            // 工具编号用于单据行之间去重（Qt::UserRole+3）
+            toolCombo->setItemData(toolCombo->count() - 1, t["toolCode"].toString(), ToolCodeRole);
         }
         if (toolCombo->count() <= 1) {
             toolCombo->addItem(QStringLiteral("暂无在库或借出中的工具"), -1);
@@ -523,23 +538,21 @@ void ToolCheckinPage::reloadToolOptions(int row) {
             QJsonObject t = pendingTools[i].toObject();
             int freePosCount = t["freePosCount"].toInt();
             if (freePosCount <= 0) continue;
-            QString toolStatus = t["status"].toString();
-            QString statusHint;
-            if (toolStatus == SC::TOOL_PENDING) statusHint = QStringLiteral("待入库");
-            else if (toolStatus == SC::TOOL_CHECKED_OUT) statusHint = QStringLiteral("已出库待放回");
-            else statusHint = QStringLiteral("可补位");
-            QString text = QStringLiteral("%1 - %2（%3，可入%4件）")
-                .arg(t["toolCode"].toString(), t["toolName"].toString(), statusHint)
-                .arg(freePosCount);
+            QString text = QStringLiteral("%1 - %2")
+                .arg(t["toolCode"].toString(), t["toolName"].toString());
             toolCombo->addItem(text, t["toolId"].toInt());
             // 规格随下拉项带出（Qt::UserRole+1），选工具时无需再查库
             toolCombo->setItemData(toolCombo->count() - 1, t["spec"].toString(), Qt::UserRole + 1);
+            // 工具编号用于单据行之间去重（Qt::UserRole+3）
+            toolCombo->setItemData(toolCombo->count() - 1, t["toolCode"].toString(), ToolCodeRole);
         }
         if (toolCombo->count() <= 1) {
             toolCombo->addItem(QStringLiteral("暂无可入库工具（请先在对照关系中配置位置）"), -1);
         }
     }
     toolCombo->blockSignals(false);
+    // 下拉已按数据库重填：清空旧缓存，让统一过滤记录这一轮完整选项
+    m_toolOptionsCache.remove(toolCombo);
 
     // 类型切换后规格/位置列清空，等待重新选择工具
     auto* specItem = m_orderTable->item(row, 2);
@@ -550,6 +563,67 @@ void ToolCheckinPage::reloadToolOptions(int row) {
         posItem->setData(Qt::UserRole, QVariant());
     }
     updateRowPosition(row);
+    applyUsedToolFilter();
+}
+
+/**
+ * @brief 从各单据行下拉中移除其它行已选工具，删除或改选后恢复
+ * @param 无
+ * @return 无
+ * @note 选项先在缓存中保留完整清单，重建时只跳过其它行已选编号；
+ *       重建过程屏蔽下拉信号并手动刷新规格/位置，不触发 currentIndexChanged 递归
+ */
+void ToolCheckinPage::applyUsedToolFilter() {
+    const int rowCount = m_orderTable->rowCount();
+    QHash<int, QString> selectedCodeByRow;
+    for (int row = 0; row < rowCount; ++row) {
+        auto* toolCombo = qobject_cast<QComboBox*>(m_orderTable->cellWidget(row, 1));
+        selectedCodeByRow.insert(row, toolCombo ? toolCodeAt(toolCombo, toolCombo->currentIndex()) : QString());
+    }
+
+    for (int row = 0; row < rowCount; ++row) {
+        auto* toolCombo = qobject_cast<QComboBox*>(m_orderTable->cellWidget(row, 1));
+        if (!toolCombo) continue;
+
+        QSet<QString> excludedCodes;
+        for (auto it = selectedCodeByRow.constBegin(); it != selectedCodeByRow.constEnd(); ++it) {
+            if (it.key() != row && !it.value().isEmpty()) excludedCodes.insert(it.value());
+        }
+
+        ToolOptionsCache cache = m_toolOptionsCache.value(toolCombo);
+        if (cache.options.isEmpty()) {
+            cache.placeholder = toolCombo->itemText(0);
+            for (int itemIndex = 1; itemIndex < toolCombo->count(); ++itemIndex) {
+                if (toolCombo->itemData(itemIndex).toInt() <= 0) continue;
+                ToolOption option;
+                option.code = toolCodeAt(toolCombo, itemIndex);
+                option.text = toolCombo->itemText(itemIndex);
+                option.id = toolCombo->itemData(itemIndex);
+                option.spec = toolCombo->itemData(itemIndex, Qt::UserRole + 1).toString();
+                option.borrowedOut = toolCombo->itemData(itemIndex, Qt::UserRole + 2).toBool();
+                cache.options.append(option);
+            }
+            m_toolOptionsCache.insert(toolCombo, cache);
+        }
+
+        const QString currentCode = selectedCodeByRow.value(row);
+        const bool wasBlocked = toolCombo->blockSignals(true);
+        toolCombo->clear();
+        toolCombo->addItem(cache.placeholder.isEmpty() ? QStringLiteral("请选择工具") : cache.placeholder, 0);
+        int restoreIndex = 0;
+        for (const ToolOption& option : cache.options) {
+            if (excludedCodes.contains(option.code)) continue;
+            toolCombo->addItem(option.text, option.id);
+            const int itemIndex = toolCombo->count() - 1;
+            toolCombo->setItemData(itemIndex, option.spec, Qt::UserRole + 1);
+            toolCombo->setItemData(itemIndex, option.borrowedOut, Qt::UserRole + 2);
+            toolCombo->setItemData(itemIndex, option.code, ToolCodeRole);
+            if (!currentCode.isEmpty() && option.code == currentCode) restoreIndex = itemIndex;
+        }
+        toolCombo->setCurrentIndex(restoreIndex);
+        toolCombo->blockSignals(wasBlocked);
+        updateRowPosition(row);
+    }
 }
 
 /**
@@ -788,6 +862,7 @@ bool ToolCheckinPage::validateOrderItems(QList<OrderRow>& items) {
  * @brief 清空单据并隐藏错误提示
  */
 void ToolCheckinPage::clearOrderTable() {
+    m_toolOptionsCache.clear();
     m_orderTable->setRowCount(0);
     m_errorLabel->setVisible(false);
 }
@@ -1402,13 +1477,10 @@ void ToolCheckinPage::loadCheckinRecords() {
         m_recordTable->setItem(i, 0, new QTableWidgetItem(time));
 
         // 从content解析工具名/供应商
-        QString toolName, supplier;
+        QString toolName;
         QRegularExpression re1("入库工具「(.+?)」");
-        QRegularExpression re3("供应商：(.+)");
         QRegularExpressionMatch m1 = re1.match(content);
-        QRegularExpressionMatch m3 = re3.match(content);
         if (m1.hasMatch()) toolName = m1.captured(1);
-        if (m3.hasMatch()) supplier = m3.captured(1);
         // 错放入库记录：工具名后补标记，与正常入库区分，提示现场该工具正放在错误货位
         if (r["opType"].toString() == common::operationTypeToString(common::OperationType::Misplaced)
             && !toolName.isEmpty()) {
@@ -1446,10 +1518,9 @@ void ToolCheckinPage::loadCheckinRecords() {
             posItem->setTextAlignment(Qt::AlignCenter);
             m_recordTable->setItem(i, 3, posItem);
         }
-        m_recordTable->setItem(i, 4, new QTableWidgetItem(supplier.isEmpty() ? QStringLiteral("--") : supplier));
         QString userName = r["realName"].toString();
         if (userName.isEmpty()) userName = QStringLiteral("--");
-        m_recordTable->setItem(i, 5, new QTableWidgetItem(userName));
+        m_recordTable->setItem(i, 4, new QTableWidgetItem(userName));
 
         m_recordTable->setRowHeight(i, 48);
     }

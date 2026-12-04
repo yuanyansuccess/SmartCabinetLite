@@ -56,6 +56,7 @@
 #include <QFile>
 #include <QDir>
 #include <QProcess>
+#include <QStandardPaths>
 
 // ── 页面注册表（唯一真相源：页面名/栈索引/标题） ──
 // 新人新增页面只需：1)本表加一行 2)setupUI()里addWidget 3)refreshPage()加一分支。
@@ -68,7 +69,7 @@ static const QVector<PageDef>& pageRegistry() {
         {"users",       1,  QStringLiteral("人员管理")},
         {"borrow",      2,  QStringLiteral("工具借用")},
         {"return",      3,  QStringLiteral("工具归还")},
-        {"checkin",     4,  QStringLiteral("工具出入库")},
+        {"checkin",     4,  QStringLiteral("出库/入库")},
         {"ledger",      5,  QStringLiteral("导入导出")},
         {"home",        6,  QStringLiteral("功能主页")},
     };
@@ -87,7 +88,7 @@ struct MenuEntry { QString key; QString icon; QString label; bool adminOnly; };
 static const QVector<MenuEntry>& menuEntries() {
     static const QVector<MenuEntry> entries = {
         {kActionBorrowReturn, QStringLiteral("🔄"), QStringLiteral("借用 / 归还"), false},
-        {"checkin",           QStringLiteral("📦"), QStringLiteral("工具出入库"),   false},
+        {"checkin",           QStringLiteral("📦"), QStringLiteral("出库/入库"),   false},
         {kActionQuery,        QStringLiteral("🔍"), QStringLiteral("明细查询"), false},
         {"users",             QStringLiteral("👥"), QStringLiteral("人员管理"),     true},
         {"ledger",            QStringLiteral("📂"), QStringLiteral("导入导出"),     true},
@@ -222,6 +223,13 @@ void MainWindow::setupUI() {
     m_idleTimer = new QTimer(this);
     m_idleTimer->setInterval(1000);
     connect(m_idleTimer, &QTimer::timeout, this, &MainWindow::onIdleTimeoutCheck);
+
+    // 到期未还扫描定时器：每小时扫描一次，启动时立即扫描
+    m_overdueScanTimer = new QTimer(this);
+    m_overdueScanTimer->setInterval(SC::OVERDUE_SCAN_INTERVAL_MS);
+    connect(m_overdueScanTimer, &QTimer::timeout, this, &MainWindow::onOverdueScanTimeout);
+    m_overdueScanTimer->start();
+    QTimer::singleShot(0, this, &MainWindow::onOverdueScanTimeout);
 }
 
 /**
@@ -565,7 +573,8 @@ void MainWindow::onLoginSuccess(const QJsonObject& user) {
 
     m_loginFlowBusy = false;
     // 无操作自动退出：按系统设置页配置的分钟数开始计时，操作屏幕会重新开始计时
-    m_idleGuard.setTimeoutMs(AppConfig::instance().idleLogoutMinutes() * 60 * 1000);
+    m_idleTimeoutMs = AppConfig::instance().idleLogoutMinutes() * 60 * 1000;
+    m_idleGuard.setTimeoutMs(m_idleTimeoutMs);
     m_idleGuard.notifyActivity();
     m_idleTimer->start(1000);
     // 两类角色都进入功能导航主页，卡片由 refreshMenuCards 按角色注入
@@ -1038,6 +1047,13 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
  */
 void MainWindow::onIdleTimeoutCheck() {
     if (m_user.isEmpty()) return;
+    // 系统设置里改了退出时长后即时生效：阈值变化才重设计时，避免每秒重置导致永不超时
+    const int configuredTimeoutMs = AppConfig::instance().idleLogoutMinutes() * 60 * 1000;
+    if (configuredTimeoutMs != m_idleTimeoutMs) {
+        m_idleTimeoutMs = configuredTimeoutMs;
+        m_idleGuard.setTimeoutMs(m_idleTimeoutMs);
+        m_idleGuard.notifyActivity();
+    }
     if (QApplication::activeModalWidget()) {
         m_idleGuard.notifyActivity();
         return;
@@ -1061,29 +1077,19 @@ void MainWindow::navigateToPage(const QString& name) {
     showPage(name);
 }
 
-// 定时检查是否到了数据库备份时间
-// 每小时检查一次，根据备份周期（每日/每周一/每周日）判断是否需要备份
-// 同一天只备份一次（通过 m_lastBackupDate 去重）
+/**
+ * @brief 每小时检查一次自动备份：按配置的"每N天"周期判断是否到期
+ */
 void MainWindow::onBackupCheckTimeout() {
     auto& cfg = AppConfig::instance();
     if (!cfg.backupAutoEnabled()) return;  // 自动备份未启用
 
-    QDate today = QDate::currentDate();
-    // 同一天不重复备份
-    if (m_lastBackupDate == today) return;
-
-    int period = cfg.backupPeriod();
-    int dayOfWeek = today.dayOfWeek();  // 1=周一, 7=周日
-    bool shouldBackup = false;
-    if (period == 0) {
-        shouldBackup = true;  // 每日
-    } else if (period == 1) {
-        shouldBackup = (dayOfWeek == 1);  // 每周一
-    } else if (period == 2) {
-        shouldBackup = (dayOfWeek == 7);  // 每周日
-    }
-
-    if (!shouldBackup) return;
+    const QDate today = QDate::currentDate();
+    const int periodDays = qBound(SC::BACKUP_PERIOD_MIN_DAYS,
+                                  cfg.backupPeriod(), SC::BACKUP_PERIOD_MAX_DAYS);
+    const QDate lastBackup = cfg.lastBackupDate();
+    // 从未备份过立即执行一次；否则按自然日计算距上次备份的间隔
+    if (!lastBackup.isNull() && lastBackup.daysTo(today) < periodDays) return;
 
     // 到了备份时间，执行数据库备份
     // 备份逻辑复用 SystemSettingsPage::performDatabaseBackup 的核心代码
@@ -1113,20 +1119,38 @@ void MainWindow::onBackupCheckTimeout() {
         p->deleteLater();
         if (exitCode == 0) {
             m_lastBackupDate = today;
+            AppConfig::instance().setLastBackupDate(today);
+            AppConfig::instance().save();
             qInfo() << "[BackupCheck] MySQL auto backup success:" << backupFile;
         } else {
             qWarning() << "[BackupCheck] MySQL auto backup failed, exitCode:" << exitCode;
         }
     });
     proc->setStandardOutputFile(backupFile);
-    proc->start("mysqldump", QStringList()
-                << QStringLiteral("-h%1").arg(cfg.dbHost())
-                << QStringLiteral("-u%1").arg(cfg.dbUser())
-                << QStringLiteral("-p%1").arg(cfg.dbPass())
-                << cfg.dbName());
+    // 麒麟柜机 GUI 会话 PATH 可能缺 mysql-client，先按 PATH 探测再回退命令名
+    QString dumpProgram = QStandardPaths::findExecutable(QStringLiteral("mysqldump"));
+    if (dumpProgram.isEmpty()) dumpProgram = QStringLiteral("mysqldump");
+    QStringList dumpArgs;
+    dumpArgs << QStringLiteral("-h%1").arg(cfg.dbHost())
+             << QStringLiteral("-u%1").arg(cfg.dbUser());
+    // 空口令时不能带 -p 参数，否则 mysqldump 等待交互输入导致备份卡死
+    if (!cfg.dbPass().isEmpty()) dumpArgs << QStringLiteral("-p%1").arg(cfg.dbPass());
+    dumpArgs << cfg.dbName();
+    proc->start(dumpProgram, dumpArgs);
     if (!proc->waitForStarted(3000)) {
         qWarning() << "[BackupCheck] Cannot start mysqldump";
         proc->deleteLater();
+    }
+}
+
+/**
+ * @brief 扫描到期未还记录并写入逾期告警，仅在新增告警时记日志，不弹窗打扰用户
+ */
+void MainWindow::onOverdueScanTimeout() {
+    const int overdueHours = AppConfig::instance().alertOverdueHours();
+    const int writtenCount = AlertService().scanAndRecordOverdue(overdueHours);
+    if (writtenCount > 0) {
+        qInfo() << "[OverdueScan] 新增逾期告警:" << writtenCount;
     }
 }
 

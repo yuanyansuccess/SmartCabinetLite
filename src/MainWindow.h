@@ -53,6 +53,7 @@ private slots:
     void onMenuCardClicked(const QString& key);
     void onBackupCheckTimeout();  // 定时检查是否到了备份时间
     void onIdleTimeoutCheck();    // 检查是否达到无操作自动退出阈值
+    void onOverdueScanTimeout();  ///< 定时扫描到期未还记录并写入逾期告警
 
 private:
     void setupUI();
@@ -117,4 +118,8 @@ private:
     // 无操作自动退出：登录期间每秒检查一次空闲时长
     QTimer* m_idleTimer = nullptr;
     common::IdleTimeoutGuard m_idleGuard;
+    int m_idleTimeoutMs = 0;  // 当前生效的空闲阈值，配置变化时同步刷新判定器
+
+    // 到期未还扫描定时器（每小时扫描一次，启动时立即扫描）
+    QTimer* m_overdueScanTimer = nullptr;
 };

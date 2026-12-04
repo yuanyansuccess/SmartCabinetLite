@@ -218,7 +218,7 @@ static void writeMisplacedAlert(int userId, const QList<ToolService::RecogMispla
         tips << misplacedText(m);
     }
     const QString message = QStringLiteral("出入库核对检测到错放：") + tips.join(QStringLiteral("；"));
-    AlertService().recordVerifyAlert(userId, 0, message);
+    AlertService().recordVerifyAlert(userId, 0, message, SC::ALERT_ENTRY_CHECKIN_CHECKOUT);
 }
 
 /**
@@ -695,7 +695,7 @@ void ToolCheckinPage::showCheckResultDialog(const QList<OrderRow>& items,
     if (actualOut > expectedOut) {
         const QString mismatchText = QStringLiteral("出库核对不一致：预计出库 %1 件/品种，实际出库 %2 件/品种（含账实不符按实况补记 %3 件），请核查")
             .arg(expectedOut).arg(actualOut).arg(missingWritten);
-        AlertService().recordVerifyAlert(userId, 0, mismatchText);
+        AlertService().recordVerifyAlert(userId, 0, mismatchText, SC::ALERT_ENTRY_CHECKIN_CHECKOUT);
     }
 
     // 错放项按错误位置写库后强提醒：库已更新，但货位映射未改，必须让操作人当场知晓并人工整理

@@ -18,14 +18,16 @@ UserController::UserController(QObject* parent) : QObject(parent) {}
  * @param keyword 关键字，为空不过滤
  * @param status 状态，为空不过滤
  * @param role 角色，为空不过滤
+ * @param excludeHidden true=排除内置维护账号（用户管理列表用），false=包含（登录下拉用）
  * @return 含 list 数组与 total 总数的分页结果
  */
 UserController::PageResult UserController::getUserList(int page, int pageSize,
-    const QString& keyword, const QString& status, const QString& role) {
+    const QString& keyword, const QString& status, const QString& role,
+    bool excludeHidden) {
     PageResult r;
     r.page = page; r.pageSize = pageSize;
-    r.total = m_dao.countUsers(keyword, status, role);
-    r.list  = m_dao.findAllUsers(page, pageSize, keyword, status, role);
+    r.total = m_dao.countUsers(keyword, status, role, excludeHidden);
+    r.list  = m_dao.findAllUsers(page, pageSize, keyword, status, role, excludeHidden);
     return r;
 }
 
