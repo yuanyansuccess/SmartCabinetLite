@@ -17,10 +17,12 @@
 #include <QJsonObject>
 #include <QDateTime>  // 注销抑制窗口时间戳
 #include <QVBoxLayout>
+#include <QList>
+#include <QPair>
 
 class FaceCameraWidget;
 class NumKeypad;
-class QComboBox;
+class DelayedComboBox;
 
 class LoginPage : public QWidget {
     Q_OBJECT
@@ -110,9 +112,9 @@ private:
     void buildPasswordForm(QVBoxLayout* layout);
     /** 登录失败/摄像头不可用提示条（人脸失败或锁定文案共用样式入口） */
     void buildErrorTip(QVBoxLayout* pfLayout);
-    /** 构建姓名下拉框：加载全部启用用户，显示姓名、数据为登录账号 */
+    /** 构建姓名下拉框：列出启用用户，选中项的 data 为登录账号 */
     void buildUserCombo(QVBoxLayout* pfLayout);
-    /** 加载启用用户到姓名下拉框（显示姓名，itemData 存登录账号） */
+    /** 刷新姓名下拉框：仅列启用用户，尽量保留原选中项 */
     void loadUserCombo();
     /** 单条凭据输入行（密码）：标签+圆角输入框+键盘按钮 */
     void buildCredentialField(QVBoxLayout* pfLayout, const QString& labelText, QLineEdit*& edit,
@@ -204,7 +206,7 @@ private:
 
     // 密码登录
     QWidget* m_passwordForm;
-    QComboBox* m_userCombo = nullptr;  // 姓名下拉框：显示姓名，itemData 存登录账号
+    DelayedComboBox* m_userCombo = nullptr;  // 姓名下拉框：显示姓名，data 为登录账号
     QLineEdit* m_passwordEdit;
     QPushButton* m_loginBtn;
     QLabel* m_errorLabel;
@@ -249,7 +251,7 @@ private:
     /** 密码登录锁定倒计时（锁定中每秒刷新剩余时间提示，到期自动恢复） */
     QTimer* m_lockCountdownTimer = nullptr;
 
-    // 软键盘：仅密码用数字键盘（姓名改为下拉框选择）
+    // 软键盘：仅密码用数字键盘（姓名用下拉框选择）
     NumKeypad* m_numKeypad = nullptr;        // 密码输入，顶层Popup零穿透
     QString m_activeField;  // 当前键盘目标字段标识
 

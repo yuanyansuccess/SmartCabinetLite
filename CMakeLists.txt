@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(QtSmartCabinet VERSION 2.0.0 LANGUAGES CXX)
-# 作者：袁燕  智能工具柜上位机管理系统（Qt Widgets�?
+# ���ߣ�Ԭ��  ���ܹ��߹����ϵͳ��Qt Widgets��
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -140,12 +140,12 @@ set(SERVICE_SOURCES
 # UI布局文件（Qt Designer可视化维护，AUTOUIC生成ui_*.h�?
 set(PAGE_UIS
     src/pages/LedgerStatsPage.ui
-    src/pages/AlertLogsPage.ui
+
     src/pages/ToolReturnPage.ui
     src/pages/ToolCheckinPage.ui
-    src/pages/ToolManagementPage.ui
     src/pages/UserManagementPage.ui
     src/pages/ToolBorrowPage.ui
+    src/pages/AlertLogsPage.ui
 )
 
 set(PAGE_SOURCES
@@ -161,22 +161,20 @@ set(PAGE_SOURCES
     src/pages/UserManagementPageUserDialog.cpp
     src/pages/UserManagementPageFaceEnroll.cpp
     src/pages/BatchImportDialog.cpp
-    src/pages/ToolManagementPage.cpp
-    src/pages/ToolManagementPageDetail.cpp
-    src/pages/ToolManagementPageDocument.cpp
-    src/pages/ToolManagementPageToolForm.cpp
-    src/pages/ToolListDialog.cpp
+    src/pages/ToolImportDialog.cpp
     src/pages/ToolBorrowPage.cpp
     src/pages/ToolBorrowPageFlow.cpp
     src/pages/ToolReturnPage.cpp
     src/pages/ToolCheckinPage.cpp
     src/pages/ToolCheckinPageDialog.cpp
     src/pages/LedgerStatsPage.cpp
-    src/pages/AlertLogsPage.cpp
+
     src/pages/HelpManualDialog.cpp
+    src/pages/MaintenanceDialog.cpp
+    src/pages/ToolDetailDialog.cpp
+    src/pages/AlertLogsPage.cpp
     src/pages/SystemSettingsPage.cpp
     src/pages/SystemSettingsPagePanels.cpp
-    src/pages/SystemSettingsPageNetwork.cpp
     src/pages/SystemSettingsPageDisplay.cpp
     src/pages/SystemSettingsPageBackup.cpp
 )
@@ -199,8 +197,11 @@ set(COMPONENT_SOURCES
     src/components/TopBar.cpp
     src/components/MultiSelectFilter.cpp
     src/components/SingleSelectFilter.cpp
+    src/components/TableHeaderFilter.cpp
+    src/components/FilterHeaderView.cpp
     src/components/PaginationBar.cpp
     src/components/SearchBar.cpp
+    src/components/DelayedComboBox.cpp
     src/components/DrawerOpeningDialog.cpp
     src/components/FlowDialogs.cpp
     src/components/VerifyAlertDialog.cpp
@@ -246,6 +247,7 @@ set(ALL_HEADERS
     src/common/AppConfig.h
     src/common/DatabaseManager.h
     src/common/Constants.h
+    src/common/IdleTimeoutGuard.h
     src/common/DiskSpaceGuard.h
     src/common/PositionFormatter.h
     src/common/Logger.h
@@ -289,14 +291,16 @@ set(ALL_HEADERS
     src/pages/ForgotPasswordDialog.h
     src/pages/UserManagementPage.h
     src/pages/BatchImportDialog.h      # 批量导入用户对话�?
-    src/pages/ToolManagementPage.h
-    src/pages/ToolListDialog.h
+    src/pages/ToolImportDialog.h
     src/pages/ToolBorrowPage.h
     src/pages/ToolReturnPage.h
     src/pages/ToolCheckinPage.h
     src/pages/LedgerStatsPage.h
-    src/pages/AlertLogsPage.h
+
     src/pages/HelpManualDialog.h
+    src/pages/MaintenanceDialog.h
+    src/pages/ToolDetailDialog.h
+    src/pages/AlertLogsPage.h
     src/pages/SystemSettingsPage.h
     # Utils
     src/utils/StyleHelper.h
@@ -315,6 +319,8 @@ set(ALL_HEADERS
     src/components/TopBar.h
     src/components/MultiSelectFilter.h
     src/components/SingleSelectFilter.h
+    src/components/TableHeaderFilter.h
+    src/components/FilterHeaderView.h
     src/components/MessageDialog.h
     src/components/BaseDialog.h
     src/components/CameraCapture.h
@@ -324,6 +330,7 @@ set(ALL_HEADERS
     src/components/PaginationBar.h
     src/components/ResultDialog.h
     src/components/SearchBar.h
+    src/components/DelayedComboBox.h
     src/components/VerifyAlertDialog.h
     # MainWindow
     src/MainWindow.h

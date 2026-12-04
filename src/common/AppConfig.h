@@ -36,40 +36,10 @@ public:
     int     localMachineGroupId() const;
 
     // ═══════════════════════════════════════════════
-    // 网络配置（Network节）
-    // ═══════════════════════════════════════════════
-    QString netIp() const;
-    void    setNetIp(const QString& v);
-    QString netMask() const;
-    void    setNetMask(const QString& v);
-    QString netGateway() const;
-    void    setNetGateway(const QString& v);
-    QString netDns() const;
-    void    setNetDns(const QString& v);
-    QString netServer() const;
-    void    setNetServer(const QString& v);
-    int     netSpeedMode() const;       // 0=1000M自适应, 1=100M
-    void    setNetSpeedMode(int v);
-    int     netNetworkMode() const;     // 0=单机运行, 1=联网运行
-    void    setNetNetworkMode(int v);
-
-    // ═══════════════════════════════════════════════
     // 告警配置（Alert节）
     // ═══════════════════════════════════════════════
-    int  alertBuzzerVol() const;        // 蜂鸣器音量 dB（70-110）
-    void setAlertBuzzerVol(int v);
-    bool alertLedEnabled() const;       // LED闪烁开关
-    void setAlertLedEnabled(bool v);
     int  alertOverdueHours() const;     // 逾期告警阈值(小时)
     void setAlertOverdueHours(int v);
-    int  alertDoorTimeout() const;      // 柜门超时告警(秒)
-    void setAlertDoorTimeout(int v);
-    bool alertVisionEnabled() const;      // 视觉异常告警
-    void setAlertVisionEnabled(bool v);
-    int  alertPowerAlarmMode() const;   // 0=声光同时, 1=仅声音, 2=仅光
-    void setAlertPowerAlarmMode(int v);
-    bool alertAutoConfirm() const;      // 自动确认告警
-    void setAlertAutoConfirm(bool v);
 
     // ═══════════════════════════════════════════════
     // 借还配置（Borrow节）
@@ -89,8 +59,6 @@ public:
     void    setBackupAutoEnabled(bool v);
     int     backupPeriod() const;       // 0=每日, 1=每周一, 2=每周日（与UI按钮文字一致）
     void    setBackupPeriod(int v);
-    int     backupCacheHours() const;
-    void    setBackupCacheHours(int v);
     QString backupPath() const;
     void    setBackupPath(const QString& v);
     QDate   lastBackupDate() const;       // 上次成功备份日期（自动备份按周期去重用，空=从未备份）
@@ -114,6 +82,8 @@ public:
     // 系统配置（System节）
     // ═══════════════════════════════════════════════
     QString appVersion() const;        // 应用版本号（从INI的System/version读取，默认SC::APP_VERSION）
+    int  idleLogoutMinutes() const;    ///< 无操作自动退出时长（分钟，1~60，越界取默认值）
+    void setIdleLogoutMinutes(int v);  ///< 写入无操作自动退出时长（分钟，越界写默认值）
 
 
 private:

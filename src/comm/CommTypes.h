@@ -35,7 +35,7 @@ struct EdgeConfig {
 // 从未登记过的物理空位不在回报范围内（库内无货位定义表，取不到）。
 // alert_type 为告警类型，与上位机告警字典对应。空 items 数组在结构层合法，业务层按覆盖不全处理。
 struct RecognizeItem {
-    QString position;      // A-01-05 货位（必填，非空字符串）
+    QString position;      // 01-05 货位（必填，非空字符串）
     QString toolId;        // C01-T0012，认不出为空串（必填字符串，空串=该货位认不出）
     double  confidence = 0.0;  // 0~1（必填数值）
     QString alertType = QStringLiteral("none"); // 表13：告警类型，与上位机告警字典对应；可缺席取 none；取值限 none/misplaced/unknown/missing/low_confidence

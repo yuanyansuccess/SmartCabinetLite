@@ -28,10 +28,7 @@ public:
     /// @param name 用户姓名；为空时只显示"您好"
     void setUserName(const QString& name);
 
-    /// 设置页面顶部常驻统计条文字（如"共 N 个工具，已借出 X，在库 Y"）
-    void setStatsText(const QString& text);
-
-    /// 重建导航卡片网格：一行5张卡片，超出一行自动换行
+    /// 重建导航卡片网格：一行最多3张，末行不足时居中排列
     /// @param cards 卡片数据列表（由 MainWindow 按登录角色组装）
     void setCards(const QList<MenuCard>& cards);
 
@@ -49,9 +46,8 @@ private:
 
     QLabel* m_welcomeLabel = nullptr;    // "您好，×××"
     QLabel* m_hintLabel = nullptr;       // 副标题"请选择您要进行的操作"
-    QLabel* m_statsLabel = nullptr;      // 顶部常驻统计条（工具总数/借出/在库）
     QWidget* m_cardArea = nullptr;       // 卡片网格容器（水平居中包裹）
-    QGridLayout* m_cardGrid = nullptr;   // 卡片网格（5列）
+    QGridLayout* m_cardGrid = nullptr;   // 卡片网格（每行3张，每张跨2列）
     QList<MenuCard> m_cards;             // 当前卡片数据（setCards暂存，重建时使用）
     QSize m_cardSize;                    // 当前卡片尺寸(用于resize去抖，避免无谓重建)
 };

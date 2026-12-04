@@ -25,6 +25,8 @@ ToolInfo ToolDAO::fromQuery(const QSqlQuery& q) {
     int mappingIdIdx = q.record().indexOf("mapping_id");
     if (mappingIdIdx >= 0) t.mappingId = q.value(mappingIdIdx).toInt();
     t.toolCode       = q.value("tool_code").toString();
+    t.aircraftNo     = q.value("aircraft_no").toString();
+    t.serialNo       = q.value("serial_no").toString();
     t.toolName       = q.value("tool_name").toString();
     t.spec           = q.value("spec").toString();
     t.categoryId     = q.value("category_id").toInt();
@@ -137,7 +139,7 @@ QJsonObject ToolDAO::findAllByPosition(const QString& keyword, const QString& ca
         item["machineGroupName"] = dq.value("machine_group_name").toString();
         item["layer"] = dq.value("layer").toString();
         item["rawPosition"] = dq.value("position").toString();
-        // 位置格式化为 柜号-层号-位号（如A-01-03）
+        // 位置格式化为 层号-位号（如01-03）
         item["position"] = common::formatPosition(
             dq.value("cabinet_name").toString(),
             dq.value("layer").toString(),
@@ -290,6 +292,7 @@ bool ToolDAO::update(int toolId, const QJsonObject& ups) {
     QStringList sets; QMap<QString,QVariant> binds;
     QMap<QString,QString> keyMap;
     keyMap["toolName"]="tool_name"; keyMap["toolCode"]="tool_code";
+    keyMap["aircraftNo"]="aircraft_no"; keyMap["serialNo"]="serial_no";
     keyMap["totalQty"]="total_qty";  // 注：currentQty 已从 keyMap 移除，current_qty 只由映射表触发器维护
     keyMap["categoryId"]="category_id";
     keyMap["machineGroupId"]="machine_group_id";  // 机组ID映射
@@ -301,7 +304,7 @@ bool ToolDAO::update(int toolId, const QJsonObject& ups) {
     // 注意：dbCols 需覆盖供应商与单位，否则入库时更新不到这两个字段
     // 位置只认 tool_position_mapping 表，这里不写 cabinet_id/layer/position
     // current_qty 由映射表的触发器维护，不允许在这里改
-    QStringList dbCols={"tool_name","spec","tool_code","category_id","machine_group_id","total_qty","vision_tag","status","supplier","unit","recognition_method","document_path"};
+    QStringList dbCols={"tool_name","spec","tool_code","aircraft_no","serial_no","category_id","machine_group_id","total_qty","vision_tag","status","supplier","unit","recognition_method","document_path"};
     for(const auto& col:dbCols){
         QString val;
         if(ups.contains(col)) val=ups[col].toVariant().toString();

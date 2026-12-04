@@ -157,3 +157,26 @@ void AlertService::recordRecogFaultAlert(int userId, const QString& message) {
     alert.status = SC::ALERT_UNHANDLED;
     dao.insertAlert(alert);
 }
+
+/**
+ * @brief 归还逾期时写一条操作告警（关联借用人与工具）
+ * @param borrowerUserId 借用人ID（sys_alert.user_id，0时不关联用户）
+ * @param toolId 关联工具ID（0时不关联工具）
+ * @param message 告警内容（含工具名、编号、超期时长）
+ * @note 类型编码 overdue 在字典被停用时跳过写入并记警告，不产生坏数据
+ */
+void AlertService::recordOverdueAlert(int borrowerUserId, int toolId, const QString& message) {
+    db::AlertDAO dao;
+    const int typeId = dao.findTypeIdByCode(SC::ALERT_TYPE_OVERDUE);
+    if (typeId <= 0) {
+        qWarning() << "[AlertService] 逾期告警跳过：字典中找不到已启用类型" << SC::ALERT_TYPE_OVERDUE;
+        return;
+    }
+    AlertLog alert;
+    alert.typeId = typeId;
+    alert.userId = borrowerUserId;
+    alert.toolId = toolId;
+    alert.message = message;
+    alert.status = SC::ALERT_UNHANDLED;
+    dao.insertAlert(alert);
+}

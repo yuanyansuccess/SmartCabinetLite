@@ -25,7 +25,6 @@
 #include "components/DrawerOpeningDialog.h"
 #include "components/FlowDialogs.h"
 #include "components/MessageDialog.h"
-#include "HelpManualDialog.h"            // 顶栏"帮助"按钮打开内置操作手册
 #include "utils/ScreenFit.h"             // 全屏对话框按屏幕矩形铺满（麒麟窗口管理器兼容）
 #include "model/BorrowRecord.h"
 #include "comm/EdgeService.h"
@@ -60,13 +59,18 @@ CabinetSessionDialog::CabinetSessionDialog(const QJsonObject& user, QWidget* par
     // 会话顶栏：与管理员子页面共用 TopBar 组件（页面标题/时钟/用户信息/主页/注销）
     TopBar* topBar = new TopBar(this);
     topBar->setFixedHeight(68);
-    topBar->setPageTitle(QStringLiteral("借用归还"));
     topBar->setUserAreaVisible(true);
     topBar->setHomeButtonVisible(true);
     QString topName = m_user["realName"].toString();
     if (topName.isEmpty()) topName = m_user["name"].toString();
     topBar->setUserName(topName);
     topBar->setVersionText(AppConfig::instance().appVersion());
+    // 会话顶栏统计与主页同口径：总数=在库+借出+待入库，按本机机组
+    const QJsonObject toolStats = db::ToolDAO().getToolStats(AppConfig::instance().localMachineGroupId());
+    topBar->setStatsText(QStringLiteral("共 %1 个工具 · 已借出 %2 · 在库 %3")
+        .arg(toolStats["totalCount"].toInt())
+        .arg(toolStats["borrowedCount"].toInt())
+        .arg(toolStats["inStockCount"].toInt()));
     outer->insertWidget(0, topBar);
     // 主页=放弃本次会话回功能主页；注销=结束会话并通知主窗口注销回登录页
     connect(topBar, &TopBar::homeClicked, this, &QDialog::reject);
@@ -74,11 +78,8 @@ CabinetSessionDialog::CabinetSessionDialog(const QJsonObject& user, QWidget* par
         emit logoutRequested();
         reject();
     });
-    connect(topBar, &TopBar::exitSystemClicked, qApp, &QApplication::quit);
     connect(topBar, &TopBar::helpClicked, this, [this] {
-        HelpManualDialog manual(this);
-        UiFit::showFullScreenFit(&manual, this);
-        manual.exec();
+        emit maintenanceRequested();
     });
 
     buildOpenPage();
@@ -755,7 +756,7 @@ void CabinetSessionDialog::applyResult()
         misplacedTips.append(tip);
     }
 
-    // 错放属于操作告警：结果页提示之外再写一条，运维在"操作告警"入口能查到
+    // 错放属于操作告警：结果页提示之外再写一条，运维在"明细查询"入口能查到
     if (!misplacedTips.isEmpty()) {
         AlertService().recordVerifyAlert(m_userId, 0,
             QStringLiteral("借用归还会话检测到错放：") + misplacedTips.join(QStringLiteral("；")));
@@ -908,7 +909,7 @@ void CabinetSessionDialog::onConfirmCloseClicked()
         for (const ReturnItem& it : m_returnItems) recIds.append(it.recordId);
         QJsonObject info;
         info["condition"] = QStringLiteral("正常");
-        ReturnService rs;
+        ReturnService rs(AppConfig::instance().alertOverdueHours());
         ReturnService::Result r = rs.returnTools(recIds, m_userId, info);
         if (r.success) {
             for (const ReturnItem& it : m_returnItems) {

@@ -9,11 +9,13 @@
 #include <QDateTime>
 #include <QDebug>
 #include "common/Constants.h"
+#include "AlertService.h"
 
 using db::RecordDAO;
 using db::ToolDAO;
 
-ReturnService::ReturnService(QObject* parent) : QObject(parent) {}
+ReturnService::ReturnService(int overdueHours, QObject* parent)
+    : QObject(parent), m_overdueHours(overdueHours > 0 ? overdueHours : SC::ALERT_OVERDUE_HOURS) {}
 
 /**
  * @brief 归还一批工具
@@ -33,6 +35,13 @@ ReturnService::Result ReturnService::returnTools(const QList<int>& recordIds, in
     QString condition = returnInfo["condition"].toString("正常"); // 工具状态：正常/损坏/丢失
     QString remark = returnInfo["remark"].toString("");
     QStringList failedNames;
+    // 逾期明细先在事务内收集，整批成功后统一写告警，避免回滚后留下假告警
+    struct OverdueEntry {
+        int userId;
+        int toolId;
+        QString message;
+    };
+    QList<OverdueEntry> overdueEntries;
 
     // 整批单事务：任一写失败整体回滚，杜绝"记录已归还但位置仍占用"的脏数据
     bool allOk = toolDao.transaction([&]() -> bool {
@@ -60,20 +69,30 @@ ReturnService::Result ReturnService::returnTools(const QList<int>& recordIds, in
             }
         }
 
-        // 计算是否超期
+        // 计算是否超期：借用记录的预计归还时间优先，缺失时按借出时间加设置阈值兜底
         bool isOverdue = false;
-        if (!expectedReturnTime.isEmpty()) {
-            QDateTime expected = QDateTime::fromString(expectedReturnTime, SC::TIMESTAMP_FORMAT);
-            QDateTime current = QDateTime::currentDateTime();
-            if (current > expected) {
-                isOverdue = true;
+        QString overdueDetail;
+        QDateTime current = QDateTime::currentDateTime();
+        QDateTime deadline = QDateTime::fromString(expectedReturnTime, SC::TIMESTAMP_FORMAT);
+        if (!deadline.isValid()) {
+            QDateTime borrowedAt = QDateTime::fromString(borrowTime, SC::TIMESTAMP_FORMAT);
+            if (borrowedAt.isValid()) {
+                deadline = borrowedAt.addSecs(static_cast<qint64>(m_overdueHours) * 3600);
             }
+        }
+        if (deadline.isValid() && current > deadline) {
+            isOverdue = true;
+            const qint64 lateMinutes = deadline.secsTo(current) / 60;
+            overdueDetail = lateMinutes >= 60
+                ? QStringLiteral("超期 %1 小时%2").arg(lateMinutes / 60)
+                    .arg(lateMinutes % 60 > 0 ? QStringLiteral("%1 分钟").arg(lateMinutes % 60) : QString())
+                : QStringLiteral("超期 %1 分钟").arg(lateMinutes);
         }
 
         // 构建归还备注
         QString returnRemark = condition;
         if (isOverdue) {
-            returnRemark += "（超期归还）";
+            returnRemark += QStringLiteral("（%1）").arg(overdueDetail);
         }
         if (!remark.isEmpty()) {
             returnRemark += " - " + remark;
@@ -104,6 +123,16 @@ ReturnService::Result ReturnService::returnTools(const QList<int>& recordIds, in
                     ? QString("记录#%1").arg(recId) : rec["toolName"].toString());
                 return false;
             }
+            // 逾期归还写入操作告警：关联借用人（取记录里的借用人，非本次归还操作人）与工具
+            if (isOverdue) {
+                OverdueEntry entry;
+                entry.userId = rec["userId"].toInt();
+                entry.toolId = toolId;
+                entry.message = QStringLiteral("工具「%1」编号[%2] 归还%3，借用人：%4")
+                    .arg(rec["toolName"].toString(), rec["toolCode"].toString(), overdueDetail,
+                         rec["userName"].toString());
+                overdueEntries.append(entry);
+            }
             ++r.count;
         } else {
             failedNames.append(rec["toolName"].toString().isEmpty()
@@ -123,9 +152,17 @@ ReturnService::Result ReturnService::returnTools(const QList<int>& recordIds, in
         return r;
     }
 
+    // 整批归还成功后统一落逾期操作告警；告警写入失败只记日志，不翻转归还结果
+    for (const OverdueEntry& entry : overdueEntries) {
+        AlertService().recordOverdueAlert(entry.userId, entry.toolId, entry.message);
+    }
+
     r.success = (r.count == recordIds.size());
     if (r.count == recordIds.size()) {
         r.message = QString("成功归还 %1 件工具").arg(r.count);
+        if (!overdueEntries.isEmpty()) {
+            r.message += QStringLiteral("；其中 %1 件逾期已记操作告警").arg(overdueEntries.size());
+        }
         if (condition != "正常") {
             r.message += "，状态：" + condition;
         }

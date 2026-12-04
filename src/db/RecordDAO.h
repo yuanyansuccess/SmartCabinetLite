@@ -78,6 +78,7 @@ public:
     // 返回：QJsonObject含totalBorrows/totalReturns/currentBorrowed/overdueCount/activeUsers
     //      + categoryStats（按品类件数）
     QJsonObject getLedgerStats();
+    QJsonArray findOperationReviewAll();  ///< 查询业务复核视图全部记录，按操作时间倒序
 
     static BorrowRecord borrowFromQuery(const QSqlQuery& q);
 };

@@ -38,7 +38,7 @@ void fillMachineGroupJson(QJsonObject& row, const QSqlQuery& q) {
  * @note  口径统一按位置维度（映射表是位置占用的权威数据源）：
  *        在库=映射表 in_stock 位置数；已借出=映射表 borrowed 位置数；待入库=映射表 pending 位置数；
  *        已出库/维护中取 tool_info 状态（这两类工具不在位置上）；
- *        工具总数=在库+已借出+待入库+已出库（不含维护中）
+ *        工具总数=在库+已借出+待入库（不含已出库与维护中）
  */
 QJsonObject ToolDAO::getToolStats(int machineGroupId) {
     QJsonObject stats;
@@ -78,7 +78,7 @@ QJsonObject ToolDAO::getToolStats(int machineGroupId) {
         stats["pendingCount"]     = pending;
         stats["checkedOutCount"]  = checkedOut;
         stats["maintenanceCount"] = maintenance;
-        stats["totalCount"]       = inStock + borrowed + pending + checkedOut;
+        stats["totalCount"]       = inStock + borrowed + pending;
     }
     return stats;
 }

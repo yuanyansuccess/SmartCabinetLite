@@ -41,7 +41,7 @@ public:
     /// 边缘机上报的一个货位实况（页面中立结构：MainWindow 从通信层转换后注入，
     /// 页面不直接包含通信层头文件）
     struct RecogSpot {
-        QString position;    ///< 货位（A-01-02）
+        QString position;    ///< 货位（01-02）
         QString toolCode;    ///< 识别出的工具编号（空串=认不出）
         double  confidence = 0.0;  ///< 置信度 0~1
         QString alertType = QStringLiteral("none");  ///< 协议告警类型：none/misplaced/unknown/missing/low_confidence
@@ -55,7 +55,7 @@ public:
         int     mappingId = 0;                ///< 出库行的货位映射ID（入库行为0）
         QString toolCode;                     ///< 工具编号
         QString toolName;                     ///< 工具名称
-        QString position;                     ///< 目标货位（A-01-02 格式）
+        QString position;                     ///< 目标货位（01-02 格式）
     };
 
     /// 单行比对结论（含附加说明，可直接上结果页）
@@ -117,7 +117,7 @@ public:
         int     toolId = 0;      ///< 工具ID
         QString toolCode;        ///< 工具编号
         QString toolName;        ///< 工具名称
-        QString position;        ///< 货位（A-01-02）
+        QString position;        ///< 货位（01-02）
     };
 
     /// 全柜核对异常类型（驱动结果页红/黄字与汇总文案）
@@ -133,7 +133,7 @@ public:
         RecogStockDiffType type = RecogStockDiffType::Missing;  ///< 异常类型
         int     mappingId = 0;  ///< 货位映射ID（位置唯一标识；Extra 类为0）
         int     toolId = 0;     ///< 工具ID（Extra 类为0）
-        QString position;      ///< 货位（A-01-02）
+        QString position;      ///< 货位（01-02）
         QString toolCode;      ///< 库内工具编号（Extra 类为识别出的编号）
         QString toolName;      ///< 工具名称（空串时界面显示编号）
         QString detail;        ///< 人读说明，可直接上结果页

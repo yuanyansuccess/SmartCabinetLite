@@ -11,7 +11,6 @@
 #include "components/DrawerOpeningDialog.h"
 #include "components/VerifyAlertDialog.h"
 #include "components/ResultDialog.h"
-#include "components/BaseDialog.h"  // drainEventDispatch：exec 前排空事件派发
 #include "services/ReturnService.h"
 #include "components/MessageDialog.h"
 #include "common/AppConfig.h"   // 获取本机机组ID
@@ -462,7 +461,7 @@ void ToolReturnPage::showReturnDrawerOpeningDialog() {
 void ToolReturnPage::showReturnErrorDialog() {
     // 步骤3：工具核对异常 — 右上角倒计时+左下角忽略+告警入库+退出系统
     // 警告详情（假异常：取出第一个选中工具的位置）
-    QString firstPosition = QStringLiteral("A-01");
+    QString firstPosition = QStringLiteral("01");
     for (int i = 0; i < m_records.size(); ++i) {
         QJsonObject r = m_records[i].toObject();
         if (m_checkedRecordIds.contains(r["recordId"].toInt())) {
@@ -510,7 +509,7 @@ void ToolReturnPage::showReturnErrorDialog() {
 void ToolReturnPage::executeReturn() {
     if (m_user.isEmpty() || m_checkedRecordIds.isEmpty()) return;
 
-    ReturnService svc;
+    ReturnService svc(AppConfig::instance().alertOverdueHours());
     QList<int> recordIds;
     for (int id : m_checkedRecordIds) {
         recordIds.append(id);
@@ -549,7 +548,5 @@ void ToolReturnPage::showReturnSuccessDialog(const ReturnService::Result& result
     dlg.bodyLayout()->addWidget(detailFrame);
 
     dlg.addFinishButtonRow(QStringLiteral("确定"), StyleHelper::buttonPrimary(), 0);
-    // 弹窗多由归还执行按钮的派发栈触发，先排空本轮派发再 exec，避免压在派发栈上
-    BaseDialog::drainEventDispatch();
     dlg.exec();
 }

@@ -13,6 +13,7 @@
 #include <QDialog>
 #include <QString>
 #include <QShowEvent>
+#include <QElapsedTimer>
 
 class MessageDialog : public QDialog {
     Q_OBJECT
@@ -64,6 +65,9 @@ public:
 
 protected:
     void showEvent(QShowEvent* event) override;  // 每次弹出自动居中
+    void done(int result) override;              // 单按钮提示只接受用户点确定
+    void closeEvent(QCloseEvent* event) override; // 保护期内忽略系统投递的关闭
+    void keyPressEvent(QKeyEvent* event) override; // ESC 属于用户主动关闭
 
 private:
     MessageDialog(DialogType type, QWidget* parent);
@@ -71,6 +75,9 @@ private:
     static void showSingle(DialogType type, QWidget* parent, const QString& title, const QString& message);
 
     bool m_confirmed = false;
+    bool m_userClosed = false;
+    DialogType m_type = Warning;
+    QElapsedTimer m_shownAt;
 };
 
 #endif // MESSAGEDIALOG_H

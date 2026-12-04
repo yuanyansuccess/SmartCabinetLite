@@ -42,7 +42,6 @@ SOURCES += \
     src/pages/ToolCheckinPage.cpp \
     src/pages/ToolCheckoutPage.cpp \
     src/pages/LedgerStatsPage.cpp \
-    src/pages/AlertLogsPage.cpp \
     src/pages/SystemSettingsPage.cpp
 
 # 头文件
@@ -73,7 +72,6 @@ HEADERS += \
     src/pages/ToolCheckinPage.h \
     src/pages/ToolCheckoutPage.h \
     src/pages/LedgerStatsPage.h \
-    src/pages/AlertLogsPage.h \
     src/pages/SystemSettingsPage.h
 
 # Qt资源文件

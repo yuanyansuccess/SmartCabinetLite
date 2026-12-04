@@ -59,7 +59,7 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '参数错误：工具编号和工具名称不能为空';
     END IF;
 
-    /* 校验2：层号位号格式（两位数字，与界面 A-01-02 位置格式一致） */
+    /* 校验2：层号位号格式（两位数字，与界面 01-02 位置格式一致） */
     IF p_layer NOT REGEXP '^[0-9]{2}$' THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '层号格式错误：必须是两位数字，例如 01、07';
     END IF;

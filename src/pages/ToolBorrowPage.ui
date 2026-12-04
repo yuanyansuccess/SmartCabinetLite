@@ -352,7 +352,7 @@ border:1px solid #d6e4ff;border-radius:10px;padding:10px 16px;</string>
          </column>
          <column>
           <property name="text">
-           <string>工具编号</string>
+           <string>空军编号</string>
           </property>
          </column>
          <column>

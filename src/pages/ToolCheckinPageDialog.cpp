@@ -16,7 +16,6 @@
 #include "utils/StyleHelper.h"
 #include "components/DrawerOpeningDialog.h"
 #include "components/ResultDialog.h"
-#include "components/BaseDialog.h"  // drainEventDispatch：exec 前排空事件派发
 #include "components/FlowDialogs.h"
 #include "services/ToolService.h"       // 入库落库唯一业务入口
 #include "services/CheckoutService.h"  // 出库落库唯一业务入口
@@ -548,8 +547,6 @@ void ToolCheckinPage::showCheckResultDialog(const QList<OrderRow>& items,
         if (stockOutcome.checked) dlg.bodyLayout()->addWidget(buildStockHint());
         dlg.bodyLayout()->addWidget(buildResultTable(true, okIdx));
         dlg.addFinishButtonRow(QStringLiteral("完成"), StyleHelper::buttonPrimary(), 140);
-        // 结果弹窗由核对流程的按钮派发栈触发，先排空本轮派发再 exec，避免压在派发栈上
-        BaseDialog::drainEventDispatch();
         dlg.exec();
         // 错放项登记：全过时错放均为非本单工具（本单错放会判未过、进不了全过分支），只写错放日志；
         // 防御场景下若确有本单错放改了状态，同样强提醒人工整理
@@ -625,8 +622,6 @@ void ToolCheckinPage::showCheckResultDialog(const QList<OrderRow>& items,
         dlg.setFinishAction(QStringLiteral("writeNow"));
         dlg.addFinishButtonRow(QStringLiteral("按当前实况写库"), StyleHelper::buttonPrimary(), 160);
     }
-    // 结果弹窗由核对流程的按钮派发栈触发，先排空本轮派发再 exec，避免压在派发栈上
-    BaseDialog::drainEventDispatch();
     dlg.exec();
     action = dlg.clickedAction();
 

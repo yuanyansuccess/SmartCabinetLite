@@ -8,7 +8,8 @@ if (!(Test-Path $src)) { Write-Error "release dir missing, run build_release.bat
 if (!(Test-Path $dst)) { New-Item -ItemType Directory -Path $dst | Out-Null }
 
 # Copy built binaries/plugins, drop intermediate & log artifacts.
-robocopy $src $dst /E /XF *.obj *.ilk *.pdb *.lnk *.log moc_*.* EdgeSimulator_log*.txt vc_redist*.exe
+# simulator.ini holds machine-specific settings; never overwrite the dist copy.
+robocopy $src $dst /E /XF *.obj *.ilk *.pdb *.lnk *.log moc_*.* EdgeSimulator_log*.txt vc_redist*.exe simulator.ini
 
 # Copy the Chinese doc files from the project root into dist.
 Get-ChildItem $root -File -Filter '*.txt' |

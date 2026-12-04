@@ -244,7 +244,7 @@ void ToolBorrowPage::showBorrowDrawerOpeningDialog() {
         auto* table = new QTableWidget();
         table->setColumnCount(4);
         table->setHorizontalHeaderLabels({
-            QStringLiteral("工具名称"), QStringLiteral("工具编号"),
+            QStringLiteral("工具名称"), QStringLiteral("空军编号"),
             QStringLiteral("存放位置"), QStringLiteral("借用数量")
         });
         table->setRowCount(listCount);
@@ -296,8 +296,8 @@ void ToolBorrowPage::showBorrowDrawerOpeningDialog() {
 void ToolBorrowPage::showToolVerifyDialog() {
     // 右上角倒计时+左下角忽略+告警入库+退出系统
     // 展开清单取首个位置展示
-    QString firstPosition = m_expandedBorrowList.isEmpty() ? QStringLiteral("A-01")
-        : (m_expandedBorrowList.first().position.isEmpty() ? QStringLiteral("A-01") : m_expandedBorrowList.first().position);
+    QString firstPosition = m_expandedBorrowList.isEmpty() ? QStringLiteral("01")
+        : (m_expandedBorrowList.first().position.isEmpty() ? QStringLiteral("01") : m_expandedBorrowList.first().position);
     VerifyAlertDialog dlg(QStringLiteral("工具核对"), QStringLiteral("工具核对异常"),
         QStringLiteral(
         "检测到 <b>%1</b> 位置的工具视觉识别与清单不符，<br/>"

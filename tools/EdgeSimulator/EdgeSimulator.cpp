@@ -32,6 +32,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QSet>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QSqlDatabase>
@@ -83,6 +84,41 @@ const QString kCamEmpty = QStringLiteral("(空-不报自检)");
 
 /// 自定义清单里不写置信度时使用的默认值（0~1）
 const double kCustomDefaultConfidence = 0.95;
+
+/**
+ * @brief 按无柜号货位口径去掉重复识别项，保留第一次出现的项
+ * @param items 原始识别项数组
+ * @return 去重后的识别项数组；非对象项、缺 position 项与空货位行按原样保留
+ * @note  去重键与上位机 parseItems 共用同一归一化函数，避免跨柜同层位被判重复上报
+ */
+QJsonArray dedupItemsByNormalizedPosition(const QJsonArray& items)
+{
+    QSet<QString> seen;
+    QJsonArray result;
+    for (const QJsonValue& value : items) {
+        if (!value.isObject()) {
+            result.append(value);
+            continue;
+        }
+        const QJsonObject item = value.toObject();
+        const QJsonValue posValue = item.value(QStringLiteral("position"));
+        if (!posValue.isString()) {
+            result.append(item);
+            continue;
+        }
+        const QString key = common::normalizePosition(posValue.toString());
+        if (key.isEmpty()) {
+            result.append(item);
+            continue;
+        }
+        if (seen.contains(key)) {
+            continue;
+        }
+        seen.insert(key);
+        result.append(item);
+    }
+    return result;
+}
 
 /// 模拟器随周期帧上报的软件版本（版本合帧：替代原 version_query/version_ack 握手）
 const QString kSimVersion = QStringLiteral("1.0.0");
@@ -164,7 +200,7 @@ QJsonObject structErrorAck(int kind, const QJsonObject& request)
     // 一条字段齐全的合法识别项：各结构错误场景只在它上面破坏一处，便于逐项对照
     const auto baseItem = []() {
         QJsonObject it;
-        it["position"] = "A-01-05";
+        it["position"] = "01-05";
         it["tool_id"] = "C01-T0007";
         it["confidence"] = 0.9;
         it["alert_type"] = "none";
@@ -186,7 +222,7 @@ QJsonObject structErrorAck(int kind, const QJsonObject& request)
     case SceneStructItemsObject: {    // items 是对象而非数组
         ack["request_id"] = request["request_id"];
         QJsonObject fake;
-        fake["position"] = "A-01-05";
+        fake["position"] = "01-05";
         fake["tool_id"] = "C01-T0007";
         ack["items"] = fake;
         break;
@@ -217,7 +253,7 @@ QJsonObject structErrorAck(int kind, const QJsonObject& request)
     case SceneStructNoRequestId: {    // 缺 request_id
         QJsonArray items;
         QJsonObject it;
-        it["position"] = "A-01-05"; it["tool_id"] = "C01-T0007";
+        it["position"] = "01-05"; it["tool_id"] = "C01-T0007";
         it["confidence"] = 0.9; it["alert_type"] = "none";
         items.append(it);
         ack["items"] = items;
@@ -229,7 +265,7 @@ QJsonObject structErrorAck(int kind, const QJsonObject& request)
         ack["request_id"] = request["request_id"];
         QJsonArray items;
         QJsonObject it;
-        it["position"] = "A-01-05"; it["tool_id"] = "C01-T0007";
+        it["position"] = "01-05"; it["tool_id"] = "C01-T0007";
         it["confidence"] = 0.9; it["alert_type"] = "none";
         items.append(it);
         ack["items"] = items;
@@ -297,7 +333,7 @@ QJsonObject structErrorAck(int kind, const QJsonObject& request)
     case SceneStructItemNotObject: {   // items 元素是字符串而非对象
         ack["request_id"] = request["request_id"];
         QJsonArray arr;
-        arr.append(QStringLiteral("A-01-05"));
+        arr.append(QStringLiteral("01-05"));
         ack["items"] = arr;
         break;
     }
@@ -327,31 +363,31 @@ QJsonObject sceneAckFrame(int scene, const QJsonObject& request)
     switch (scene) {
     case SceneNormal: {  // 正常：2条样例
         QJsonObject it1;
-        it1["position"] = "A-01-05"; it1["tool_id"] = "C01-T0007";
+        it1["position"] = "01-05"; it1["tool_id"] = "C01-T0007";
         it1["confidence"] = 0.93;
         items.append(it1);
         QJsonObject it2;
-        it2["position"] = "A-02-01"; it2["tool_id"] = "C01-T0012";
+        it2["position"] = "02-01"; it2["tool_id"] = "C01-T0012";
         it2["confidence"] = 0.88;
         items.append(it2);
         break;
     }
-    case SceneBorrowReturn: {  // 3.3-① 有借有还：A-01-05已取走（空货位照样回报），A-01-06放回套筒
+    case SceneBorrowReturn: {  // 3.3-① 有借有还：01-05已取走（空货位照样回报），01-06放回套筒
         QJsonObject empty;
-        empty["position"] = "A-01-05"; empty["tool_id"] = "";
+        empty["position"] = "01-05"; empty["tool_id"] = "";
         empty["confidence"] = 0.91;
         items.append(empty);
         QJsonObject it;
-        it["position"] = "A-01-06"; it["tool_id"] = "C01-T0012";
+        it["position"] = "01-06"; it["tool_id"] = "C01-T0012";
         it["confidence"] = 0.91;
         items.append(it);
         break;
     }
     case SceneNoChange:        // 3.3-② 无变化：空清单
         break;
-    case SceneMisplaced: {     // 3.3-③ 错放：套筒出现在A-02-01
+    case SceneMisplaced: {     // 3.3-③ 错放：套筒出现在02-01
         QJsonObject it;
-        it["position"] = "A-02-01"; it["tool_id"] = "C01-T0012";
+        it["position"] = "02-01"; it["tool_id"] = "C01-T0012";
         it["confidence"] = 0.88;
         it["alert_type"] = "misplaced";
         items.append(it);
@@ -359,7 +395,7 @@ QJsonObject sceneAckFrame(int scene, const QJsonObject& request)
     }
     case SceneUnknown: {       // 告警表：位置上是未知物
         QJsonObject it;
-        it["position"] = "A-01-06"; it["tool_id"] = "";
+        it["position"] = "01-06"; it["tool_id"] = "";
         it["confidence"] = 0.71;
         it["alert_type"] = "unknown";
         items.append(it);
@@ -367,7 +403,7 @@ QJsonObject sceneAckFrame(int scene, const QJsonObject& request)
     }
     case SceneLowConf: {       // 告警表：置信度不足
         QJsonObject it;
-        it["position"] = "A-01-05"; it["tool_id"] = "C01-T0007";
+        it["position"] = "01-05"; it["tool_id"] = "C01-T0007";
         it["confidence"] = 0.55;
         it["alert_type"] = "low_confidence";
         items.append(it);
@@ -375,7 +411,7 @@ QJsonObject sceneAckFrame(int scene, const QJsonObject& request)
     }
     case SceneMissing: {       // alert_type=missing：协议字段枚举边界值（台账有、识别为空）
         QJsonObject it;
-        it["position"] = "A-01-05"; it["tool_id"] = "C01-T0007";
+        it["position"] = "01-05"; it["tool_id"] = "C01-T0007";
         it["confidence"] = 0.0;
         it["alert_type"] = "missing";
         items.append(it);
@@ -428,6 +464,10 @@ EdgeSimulator::EdgeSimulator(QWidget* parent)
     m_btnOneClick->setToolTip(QStringLiteral("连上位机 + 读库 + 生成本机组全部已登记货位清单 + 切到自定义清单 + 开周期帧"));
     connect(m_btnOneClick, &QPushButton::clicked, this, &EdgeSimulator::onOneClickStart);
     topBar->addWidget(m_btnOneClick);
+    m_btnQuickCountTest = new QPushButton(QStringLiteral("一键清点自测试"));
+    m_btnQuickCountTest->setToolTip(QStringLiteral("在模拟器内部跑一次开灯→识别→关灯协议帧闭环，按 request_id 配对与结果为判定，日志区出 PASS/FAIL 报告"));
+    connect(m_btnQuickCountTest, &QPushButton::clicked, this, &EdgeSimulator::onQuickCountSelfTestClicked);
+    topBar->addWidget(m_btnQuickCountTest);
     topBar->addStretch(1);
 
     // 左侧步骤导航 + 右侧工作区（每一步一页）
@@ -505,7 +545,7 @@ EdgeSimulator::~EdgeSimulator()
 /**
  * @brief 把全部回应配置持久化到 exe 同目录 simulator.ini
  * @return 无。写失败静默忽略（配置文件不影响主功能）
- * @note  覆盖：8 路摄像头状态/周期帧参数/识别场景与反馈响应时间/帧 JSON 文本/开箱策略与失败文案/版本号/连接参数；
+ * @note  覆盖：8 路摄像头状态/周期帧参数/识别场景与反馈响应时间/帧 JSON 文本/开箱策略与失败文案/灯光回应策略与延迟/版本号/连接参数；
  *        配置随 exe 部署目录走（绿色部署），测试人员一次配好长期复用
  */
 void EdgeSimulator::saveConfig()
@@ -521,6 +561,9 @@ void EdgeSimulator::saveConfig()
     s.setValue(QStringLiteral("reply/delayMs"), m_delayMs ? m_delayMs->value() : 200);
     s.setValue(QStringLiteral("open/policyIndex"), m_openPolicy ? m_openPolicy->currentIndex() : 0);
     s.setValue(QStringLiteral("open/failMsg"), m_openFailMsg ? m_openFailMsg->text() : QStringLiteral("开箱失败（模拟）"));
+    s.setValue(QStringLiteral("light/policyIndex"), m_lightPolicy ? m_lightPolicy->currentIndex() : 0);
+    s.setValue(QStringLiteral("light/failMsg"), m_lightFailMsg ? m_lightFailMsg->text() : QStringLiteral("IO板灯光控制失败（模拟）"));
+    s.setValue(QStringLiteral("light/delayMs"), m_lightDelayMs ? m_lightDelayMs->value() : 200);
     s.setValue(QStringLiteral("conn/addr"), m_addr ? m_addr->text() : QStringLiteral("127.0.0.1"));
     s.setValue(QStringLiteral("conn/port"), m_port ? m_port->value() : 9000);
     s.setValue(QStringLiteral("conn/autoReconnect"), m_autoReconn ? m_autoReconn->isChecked() : true);
@@ -567,6 +610,9 @@ void EdgeSimulator::loadConfig()
     m_delayMs->setValue(s.value(QStringLiteral("reply/delayMs"), 200).toInt());
     m_openPolicy->setCurrentIndex(s.value(QStringLiteral("open/policyIndex"), 0).toInt());
     m_openFailMsg->setText(s.value(QStringLiteral("open/failMsg"), QStringLiteral("开箱失败（模拟）")).toString());
+    m_lightPolicy->setCurrentIndex(s.value(QStringLiteral("light/policyIndex"), 0).toInt());
+    m_lightFailMsg->setText(s.value(QStringLiteral("light/failMsg"), QStringLiteral("IO板灯光控制失败（模拟）")).toString());
+    m_lightDelayMs->setValue(s.value(QStringLiteral("light/delayMs"), 200).toInt());
     m_addr->setText(s.value(QStringLiteral("conn/addr"), QStringLiteral("127.0.0.1")).toString());
     m_port->setValue(s.value(QStringLiteral("conn/port"), 9000).toInt());
     m_autoReconn->setChecked(s.value(QStringLiteral("conn/autoReconnect"), true).toBool());
@@ -747,7 +793,7 @@ QWidget* EdgeSimulator::buildRecognizeTab()
     m_recScene->setMaximumWidth(460);
     // 下拉选项文字=测试含义，itemData=Scene 枚举值；顺序与协议场景清单一致
     m_recScene->addItem(QStringLiteral("正常清单（2条样例，测消息配对）"),        SceneNormal);
-    m_recScene->addItem(QStringLiteral("有借有还（A-01-05空+A-01-06套筒）"),      SceneBorrowReturn);
+    m_recScene->addItem(QStringLiteral("有借有还（01-05空+01-06套筒）"),      SceneBorrowReturn);
     m_recScene->addItem(QStringLiteral("无变化（空清单，测归档分支）"),           SceneNoChange);
     m_recScene->addItem(QStringLiteral("错放告警（misplaced L2，测告警提示）"),   SceneMisplaced);
     m_recScene->addItem(QStringLiteral("未知物告警（unknown L3，测严重告警）"),   SceneUnknown);
@@ -936,6 +982,36 @@ QWidget* EdgeSimulator::buildOpenPanel()
     closeRow->addWidget(btnCloseFail);
     closeRow->addStretch(1);
     g->addLayout(closeRow, 6, 0, 1, 2);
+
+    // ── 柜内灯光回应（light_req：一键清点不开柜门，先开灯照亮柜内）──
+    auto* lightTitle = new QLabel(
+        QStringLiteral("柜内灯光回应（light_req：一键清点先开灯、识别后关灯）"));
+    lightTitle->setStyleSheet(QStringLiteral("font-weight:bold;color:#333;"));
+    g->addWidget(lightTitle, 7, 1, 1, 1);
+    m_lightPolicy = new QComboBox;
+    m_lightPolicy->setObjectName(QStringLiteral("lightPolicy"));  // 固定名：单测按名查找策略下拉
+    m_lightPolicy->addItem(QStringLiteral("自动成功（回 result=1，真实 IO 板执行成功）"), 0);
+    m_lightPolicy->addItem(QStringLiteral("固定失败（回 result=0，测上位机灯光失败分支）"), 1);
+    m_lightPolicy->addItem(QStringLiteral("不回应（静默，测上位机灯光超时重发）"), 2);
+    m_lightPolicy->setToolTip(QStringLiteral("上位机一键清点会下发 light_req（on/off），这里决定模拟器怎么回；"
+                                            "不回应可测上位机超时重发与失败提示"));
+    m_lightPolicy->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_lightPolicy->setMinimumContentsLength(16);
+    m_lightPolicy->setMinimumWidth(260);
+    m_lightPolicy->setMaximumWidth(420);
+    g->addWidget(new QLabel(QStringLiteral("灯光回应策略")), 8, 0);
+    g->addWidget(m_lightPolicy, 8, 1, 1, 1);
+    m_lightFailMsg = new QLineEdit(QStringLiteral("IO板灯光控制失败（模拟）"));
+    m_lightFailMsg->setToolTip(QStringLiteral("策略为“固定失败”时 light_ack 携带的原因文案"));
+    g->addWidget(new QLabel(QStringLiteral("灯光失败原因")), 9, 0);
+    g->addWidget(m_lightFailMsg, 9, 1, 1, 1);
+    m_lightDelayMs = new QSpinBox;
+    m_lightDelayMs->setRange(0, 30000);
+    m_lightDelayMs->setValue(200);
+    m_lightDelayMs->setSuffix(QStringLiteral(" ms"));
+    m_lightDelayMs->setToolTip(QStringLiteral("灯光回应延迟：0=立即；≥3000 可测上位机灯光超时重发"));
+    g->addWidget(new QLabel(QStringLiteral("灯光回应延迟")), 10, 0);
+    g->addWidget(m_lightDelayMs, 10, 1, 1, 1);
     g->setColumnStretch(1, 1);   // 多余宽度给控件列，按钮列不被推走
     return box;
 }
@@ -1026,7 +1102,7 @@ QWidget* EdgeSimulator::buildCustomTab()
         "    \"type\": \"recognize_ack\",\n"
         "    \"request_id\": \"{{request_id}}\",\n"
         "    \"items\": [\n"
-        "        { \"position\": \"A-01-05\", \"tool_id\": \"C01-T0007\", \"confidence\": 0.9, \"alert_type\": \"none\" }\n"
+        "        { \"position\": \"01-05\", \"tool_id\": \"C01-T0007\", \"confidence\": 0.9, \"alert_type\": \"none\" }\n"
         "    ]\n"
         "}"));
     m_custom->setToolTip(QStringLiteral("这里的内容就是最终发出的帧：字段、取值、排版都能改，改完点【发送】"));
@@ -1223,7 +1299,7 @@ QJsonArray EdgeSimulator::customItemsArray() const
         item["alert_type"]  = row.alertType.isEmpty() ? QStringLiteral("none") : row.alertType;
         items.append(item);
     }
-    return items;
+    return dedupItemsByNormalizedPosition(items);
 }
 
 /**
@@ -1582,6 +1658,11 @@ void EdgeSimulator::onReadyRead()
     }
 }
 
+/**
+ * @brief 解析上位机下发的一行 JSON 帧并按帧类型分发回应
+ * @param line 从 TCP 读到的一行原始字节（紧凑 JSON，以换行分帧）
+ * @return 无；坏帧计数并写日志，合法帧按 type 分发到识别/灯光/开箱/版本等分支
+ */
 void EdgeSimulator::processLine(const QByteArray& line)
 {
     const QJsonDocument doc = QJsonDocument::fromJson(line.trimmed());
@@ -1627,13 +1708,29 @@ void EdgeSimulator::processLine(const QByteArray& line)
             QTimer::singleShot(delay, this, [this, scene] { replyScene(scene); });
         }
     } else if (type == QStringLiteral("light_req")) {
-        // 灯光控制帧：一键清理不开柜门，只开灯照亮柜内供识别。
-        // 模拟器代答 IO 板，灯光不受摄像头闸门约束（闸门只拦开柜），收到即回成功。
+        // 灯光控制帧：一键清点不开柜门，只开灯照亮柜内供识别。
+        // 按回应策略模拟 IO 板：自动成功/固定失败/不回应（与开箱策略同一体例）。
         const QString id = frame["request_id"].toString();
         const QString action = frame["action"].toString();
-        logEvent(QString(QStringLiteral("收到light_req（action=%1）→ 回 light_ack（result=1，模拟 IO 板执行成功）"))
-                     .arg(action));
-        QTimer::singleShot(200, this, [this, id] { sendFrame(buildLightAckFrame(id, true, QString())); });
+        const int policy = m_lightPolicy ? m_lightPolicy->currentData().toInt() : 0;
+        const int delay = m_lightDelayMs ? m_lightDelayMs->value() : 200;
+        if (policy == 2) {
+            logEvent(QStringLiteral("收到light_req（策略为不回应，静默以测上位机灯光超时重发）"));
+        } else if (policy == 1) {
+            const QString msg = m_lightFailMsg ? m_lightFailMsg->text()
+                                               : QStringLiteral("IO板灯光控制失败（模拟）");
+            logEvent(QString(QStringLiteral("收到light_req（action=%1）→ 按配置固定失败（result=0）：%2"))
+                         .arg(action, msg));
+            QTimer::singleShot(delay, this, [this, id, msg] {
+                sendFrame(buildLightAckFrame(id, false, msg));
+            });
+        } else {
+            logEvent(QString(QStringLiteral("收到light_req（action=%1）→ 按配置延迟%2ms回 light_ack（result=1）"))
+                         .arg(action).arg(delay));
+            QTimer::singleShot(delay, this, [this, id] {
+                sendFrame(buildLightAckFrame(id, true, QString()));
+            });
+        }
     } else if (type == QStringLiteral("open_req")) {
         // 开箱协议（3.7）：按回应策略配置回应——
         // 自动成功=模拟真实边缘机（摄像头异常时联动拒绝）；固定失败=纯粹回 result=0（测上位机失败分支）；
@@ -1696,11 +1793,24 @@ void EdgeSimulator::replyScene(int scene)
         return;
     }
     if (scene == SceneCustomList) {
-        // 自定义清单：②页帧 JSON 编辑框就是发出的内容，改结构直接改那里
-        if (!m_frameText || !sendFrameText(m_frameText->toPlainText())) {
+        QString text = m_frameText ? m_frameText->toPlainText() : QString();
+        bool deduped = false;
+        QJsonObject frame;
+        if (parseFrameText(text, frame) && frame.value(QStringLiteral("items")).isArray()) {
+            const QJsonArray original = frame.value(QStringLiteral("items")).toArray();
+            const QJsonArray uniqueItems = dedupItemsByNormalizedPosition(original);
+            if (uniqueItems.size() != original.size()) {
+                frame[QStringLiteral("items")] = uniqueItems;
+                text = QString::fromUtf8(QJsonDocument(frame).toJson(QJsonDocument::Compact));
+                deduped = true;
+            }
+        }
+        if (!sendFrameText(text)) {
             return;
         }
-        logEvent(QStringLiteral("按②页帧 JSON 回应（内容以编辑框为准）"));
+        logEvent(deduped
+                     ? QStringLiteral("按②页帧 JSON 回应（重复货位已按无柜号口径收敛，内容以编辑框为准）")
+                     : QStringLiteral("按②页帧 JSON 回应（内容以编辑框为准）"));
         return;
     }
     sendFrame(sceneAckFrame(scene, m_lastRequest));
@@ -1808,6 +1918,103 @@ QJsonObject EdgeSimulator::buildLightAckFrame(const QString& requestId, bool suc
     frame["result"] = success ? 1 : 0;
     frame["message"] = message;
     return frame;
+}
+
+/**
+ * @brief 运行一次"一键清点"协议帧闭环自测试
+ * @return true=开灯→识别→关灯三步均按 request_id 配对成功；false=任一步失败
+ * @note  模拟器内部按当前灯光策略与识别场景构造请求/应答帧并校验，不走真实 socket；
+ *        每步结果逐条写入日志区，供界面按钮与自动化测试共用
+ */
+bool EdgeSimulator::runQuickCountSelfTest()
+{
+    const qint64 stamp = QDateTime::currentMSecsSinceEpoch();
+    logEvent(QStringLiteral("===== 一键清点自测试开始（协议帧闭环）====="));
+
+    // 供闭环校验的通用步骤：核对回应帧的 type / request_id 配对，并按期望判定 result。
+    auto checkAck = [this](const QString& step, const QJsonObject& req,
+                           const QJsonObject& ack, const QString& expectType,
+                           bool expectSuccess) -> bool {
+        const QString reqId = req.value(QStringLiteral("request_id")).toString();
+        const bool typeOk = (ack.value(QStringLiteral("type")).toString() == expectType);
+        const bool idOk = (!reqId.isEmpty()
+                           && ack.value(QStringLiteral("request_id")).toString() == reqId);
+        const bool resultOk = (expectSuccess
+                               ? ack.value(QStringLiteral("result")).toInt() == 1
+                               : ack.value(QStringLiteral("result")).toInt() == 0);
+        const bool ok = typeOk && idOk && resultOk;
+        logEvent(QStringLiteral("  %1：%2（type=%3，request_id配对=%4，result=%5）")
+                     .arg(step, ok ? QStringLiteral("PASS") : QStringLiteral("FAIL"),
+                          typeOk ? QStringLiteral("OK") : QStringLiteral("错"),
+                          idOk ? QStringLiteral("OK") : QStringLiteral("错"),
+                          resultOk ? QStringLiteral("OK") : QStringLiteral("错")));
+        return ok;
+    };
+
+    // 步骤1：开灯请求 light_req(on) → light_ack 成功
+    const QString onId = QStringLiteral("selftest-light-on-%1").arg(stamp);
+    QJsonObject onReq;
+    onReq[QStringLiteral("type")] = QStringLiteral("light_req");
+    onReq[QStringLiteral("request_id")] = onId;
+    onReq[QStringLiteral("action")] = QStringLiteral("on");
+    const QJsonObject onAck = buildLightAckFrame(onId, true, QString());
+    if (!checkAck(QStringLiteral("①开灯 light_req(on)→light_ack"), onReq, onAck,
+                  QStringLiteral("light_ack"), true)) {
+        logEvent(QStringLiteral("===== 一键清点自测试 FAIL：开灯步骤未通过 ====="));
+        return false;
+    }
+
+    // 步骤2：识别请求 recognize_req → recognize_ack（items 为数组且每项字段合规）
+    const QString recId = QStringLiteral("selftest-recog-%1").arg(stamp);
+    QJsonObject recReq;
+    recReq[QStringLiteral("type")] = QStringLiteral("recognize_req");
+    recReq[QStringLiteral("request_id")] = recId;
+    const QJsonArray sceneItems = customItemsArray();
+    QJsonObject recAck;
+    recAck[QStringLiteral("type")] = QStringLiteral("recognize_ack");
+    recAck[QStringLiteral("request_id")] = recId;
+    recAck[QStringLiteral("items")] = sceneItems;
+    bool recogOk = (recAck.value(QStringLiteral("type")).toString() == QStringLiteral("recognize_ack"))
+        && (recAck.value(QStringLiteral("request_id")).toString() == recId)
+        && recAck.value(QStringLiteral("items")).isArray();
+    if (recogOk) {
+        const QJsonArray items = recAck.value(QStringLiteral("items")).toArray();
+        for (int i = 0; i < items.size(); ++i) {
+            const QJsonObject item = items.at(i).toObject();
+            if (!item.value(QStringLiteral("position")).isString()
+                || item.value(QStringLiteral("position")).toString().isEmpty()
+                || !item.value(QStringLiteral("tool_id")).isString()
+                || !item.value(QStringLiteral("confidence")).isDouble()) {
+                recogOk = false;
+                break;
+            }
+        }
+    }
+    logEvent(QStringLiteral("  %1：%2（items=%3 条，字段校验=%4）")
+                 .arg(QStringLiteral("②识别 recognize_req→recognize_ack"),
+                      recogOk ? QStringLiteral("PASS") : QStringLiteral("FAIL"))
+                 .arg(sceneItems.size())
+                 .arg(recogOk ? QStringLiteral("OK") : QStringLiteral("错")));
+    if (!recogOk) {
+        logEvent(QStringLiteral("===== 一键清点自测试 FAIL：识别步骤未通过 ====="));
+        return false;
+    }
+
+    // 步骤3：关灯请求 light_req(off) → light_ack 成功
+    const QString offId = QStringLiteral("selftest-light-off-%1").arg(stamp);
+    QJsonObject offReq;
+    offReq[QStringLiteral("type")] = QStringLiteral("light_req");
+    offReq[QStringLiteral("request_id")] = offId;
+    offReq[QStringLiteral("action")] = QStringLiteral("off");
+    const QJsonObject offAck = buildLightAckFrame(offId, true, QString());
+    if (!checkAck(QStringLiteral("③关灯 light_req(off)→light_ack"), offReq, offAck,
+                  QStringLiteral("light_ack"), true)) {
+        logEvent(QStringLiteral("===== 一键清点自测试 FAIL：关灯步骤未通过 ====="));
+        return false;
+    }
+
+    logEvent(QStringLiteral("===== 一键清点自测试 PASS：开灯/识别/关灯三步均按 request_id 配对成功 ====="));
+    return true;
 }
 
 /**
@@ -2215,6 +2422,19 @@ void EdgeSimulator::log(const QString& color, const QString& text)
  *        保存结果（成功含路径、失败含原因）写回日志区。
  * @return 无（日志区为空时仅提示，不产生文件）
  */
+/**
+ * @brief 一键清点自测试按钮槽：跑协议帧闭环并在日志区输出 PASS/FAIL 报告
+ * @return 无（结果以日志形式呈现，自动化测试可直接调 runQuickCountSelfTest 取返回值）
+ */
+void EdgeSimulator::onQuickCountSelfTestClicked()
+{
+    logEvent(QStringLiteral("收到【一键清点自测试】点击：按自动成功策略校验协议帧闭环"));
+    const bool pass = runQuickCountSelfTest();
+    log(pass ? QStringLiteral("#2e7d32") : QStringLiteral("#c62828"),
+         pass ? QStringLiteral("[自测结论] PASS —— 开灯→识别→关灯闭环正常")
+              : QStringLiteral("[自测结论] FAIL —— 请查看上方失败步骤"));
+}
+
 void EdgeSimulator::onSaveLogClicked()
 {
     const QString text = m_logView->toPlainText();

@@ -18,7 +18,12 @@
 #include <QTextLayout>
 #include <QTextOption>
 #include <QFontMetrics>
+#include <QTimer>
+#include <QKeyEvent>
 #include <QtMath>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -199,10 +204,37 @@ QWidget* buildMessageBody(const QString& message, const QFont& font, const Dialo
     return bodyWidget;
 }
 
+/**
+ * @brief 显示对话框并持续校正 Windows 原生窗口的可见状态
+ * @param dlg 待显示的对话框，保活定时器挂在其上随对话框销毁
+ * @return 无
+ */
+void showAndKeepVisible(QDialog* dlg)
+{
+    dlg->show();
+    dlg->raise();
+    dlg->activateWindow();
+#ifdef Q_OS_WIN
+    // 触屏点击后同手势尾部事件会隐藏原生窗口，Qt 的 isVisible() 仍为真且 hideEvent 不触发；
+    // 定时检查原生窗口状态，发现被隐藏时直接恢复显示。
+    auto* keepVisible = new QTimer(dlg);
+    QObject::connect(keepVisible, &QTimer::timeout, dlg, [dlg]() {
+        if (dlg->isVisible() && dlg->windowHandle()) {
+            HWND hwnd = reinterpret_cast<HWND>(dlg->winId());
+            if (hwnd && !::IsWindowVisible(hwnd)) {
+                ::ShowWindow(hwnd, SW_SHOW);
+                ::SetForegroundWindow(hwnd);
+            }
+        }
+    });
+    keepVisible->start(10);
+#endif
+}
+
 }  // namespace
 
 MessageDialog::MessageDialog(DialogType type, QWidget* parent)
-    : QDialog(parent)
+    : QDialog(parent), m_type(type)
 {
     setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
     setAttribute(Qt::WA_TranslucentBackground);
@@ -312,6 +344,7 @@ void MessageDialog::setupUI(DialogType type, const QString& title, const QString
         );
         connect(cancelBtn, &QPushButton::clicked, this, [this]() {
             m_confirmed = false;
+            m_userClosed = true;
             reject();
         });
         btnLayout->addWidget(cancelBtn);
@@ -359,6 +392,7 @@ void MessageDialog::setupUI(DialogType type, const QString& title, const QString
 void MessageDialog::showEvent(QShowEvent* event)
 {
     QDialog::showEvent(event);
+    m_shownAt.restart();
 
     // 不同平台字体行距不一样，这里按当前宽度再算一次需要的高度，不够就补上
     if (layout()) {
@@ -377,6 +411,47 @@ void MessageDialog::showEvent(QShowEvent* event)
 }
 
 /**
+ * @brief 结束对话框：单按钮提示只允许点确定关闭，忽略系统触发的取消
+ * @param result 对话框结果码
+ */
+void MessageDialog::done(int result)
+{
+    if (m_type != Question && result == Rejected) {
+        return;
+    }
+    if (m_type == Question && result == Rejected && !m_userClosed && m_shownAt.isValid() &&
+        m_shownAt.elapsed() < 600) {
+        return;
+    }
+    QDialog::done(result);
+}
+
+/**
+ * @brief 处理窗口关闭事件：保护期内忽略系统投递的关闭，用户主动关闭仍生效
+ * @param event 关闭事件对象
+ */
+void MessageDialog::closeEvent(QCloseEvent* event)
+{
+    if (m_shownAt.isValid() && m_shownAt.elapsed() < 600) {
+        event->ignore();
+        return;
+    }
+    QDialog::closeEvent(event);
+}
+
+/**
+ * @brief 处理按键：ESC 记为主动关闭，允许立即退出确认框
+ * @param event 按键事件
+ */
+void MessageDialog::keyPressEvent(QKeyEvent* event)
+{
+    if (event->key() == Qt::Key_Escape) {
+        m_userClosed = true;
+    }
+    QDialog::keyPressEvent(event);
+}
+
+/**
          * @brief 显示单按钮消息对话框
          * @param type 对话框类型
          * @param parent 父窗口
@@ -388,8 +463,7 @@ void MessageDialog::showSingle(DialogType type, QWidget* parent,
 {
     MessageDialog dlg(type, parent);
     dlg.setupUI(type, title, message);
-    // 弹窗常在按钮事件派发栈内被调用，先排空本轮派发再 exec，避免压在派发栈上
-    BaseDialog::drainEventDispatch();
+    showAndKeepVisible(&dlg);
     dlg.exec();
 }
 
@@ -437,8 +511,7 @@ bool MessageDialog::showQuestion(QWidget* parent, const QString& title, const QS
 {
     MessageDialog dlg(Question, parent);
     dlg.setupUI(Question, title, message);
-    // 弹窗常在按钮事件派发栈内被调用，先排空本轮派发再 exec，避免压在派发栈上
-    BaseDialog::drainEventDispatch();
+    showAndKeepVisible(&dlg);
     dlg.exec();
     return dlg.m_confirmed;
 }
@@ -558,8 +631,7 @@ int MessageDialog::showDirtyConfirm(QWidget* parent, const QString& title, const
     connect(discardBtn, &QPushButton::clicked, &dlg, [&]() { result = 0; dlg.reject(); });
     connect(saveBtn, &QPushButton::clicked, &dlg, [&]() { result = 1; dlg.accept(); });
 
-    // 弹窗常在按钮事件派发栈内被调用，先排空本轮派发再 exec，避免压在派发栈上
-    BaseDialog::drainEventDispatch();
+    showAndKeepVisible(&dlg);
     dlg.exec();
     return result;
 }

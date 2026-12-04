@@ -205,13 +205,6 @@ void SystemSettingsPage::buildBackupForm(QVBoxLayout* layout) {
     m_backupPathEdit->setStyleSheet(StyleHelper::settingLineEdit());
     form->addRow(FormFactory::formLabel(QStringLiteral("备份存储路径")), m_backupPathEdit);
 
-    m_cacheHoursSpin = new QSpinBox();
-    m_cacheHoursSpin->setRange(1, 24);
-    m_cacheHoursSpin->setValue(4);
-    m_cacheHoursSpin->setSuffix(QStringLiteral(" 小时"));
-    m_cacheHoursSpin->setStyleSheet(StyleHelper::settingSpinBox());
-    form->addRow(FormFactory::formLabel(QStringLiteral("断网缓存时长")), m_cacheHoursSpin);
-
     layout->addLayout(form);
 }
 

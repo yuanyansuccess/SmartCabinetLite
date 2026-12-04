@@ -116,7 +116,7 @@ int RecordDAO::insert(const QJsonObject& record) {
 /**
  * @brief 按记录ID查询借用详情
  * @param recordId 借用记录ID
- * @return 含用户名与工具信息的详情对象；不存在时返回空对象
+ * @return 含用户名、工具信息与预计归还时间的详情对象；不存在时返回空对象
  */
 QJsonObject RecordDAO::findById(int recordId) {
     QSqlDatabase db = getDb(); QSqlQuery q(db);
@@ -133,6 +133,7 @@ QJsonObject RecordDAO::findById(int recordId) {
     r["borrowQty"]=q.value("borrow_qty").toInt(); r["borrowReason"]=q.value("borrow_reason").toString();
     r["borrowTime"]=q.value("borrow_time").toString(); r["status"]=q.value("status").toString();
     r["mappingId"]=q.value("mapping_id").toInt();  // 位置映射ID
+    r["expectedReturnTime"] = q.value("expected_return_time").toString();
     return r;
 }
 
@@ -230,7 +231,7 @@ QJsonObject RecordDAO::findAll(int userId, int toolId, const QString& status,
             layer = dq.value("tool_layer").toString();
             pos = dq.value("tool_position").toString();
         }
-        // 位置格式化为 柜号-层号-位号（两位补零，如A-01-03）
+        // 位置格式化为 层号-位号（两位补零，如01-03）
         item["position"] = common::formatPosition(cab, layer, pos);
         item["cabinetName"] = cab;
         item["layer"] = layer;
@@ -609,15 +610,20 @@ QJsonObject RecordDAO::findCheckinLogs(int page, int pageSize)
         r["content"]    = q.value(1).toString();
         r["targetId"]   = q.value(2).toString();
         r["realName"]   = q.value(3).toString();
-        r["tiCabId"]    = q.value(4).toInt();
-        r["tiCabName"]  = q.value(5).toString();
-        r["tiLayer"]    = q.value(6).toString();
-        r["tiPos"]      = q.value(7).toString();
-        r["mpmCabId"]   = q.value(8).toInt();
-        r["mpmCabName"] = q.value(9).toString();
-        r["mpmLayer"]   = q.value(10).toString();
-        r["mpmPos"]     = q.value(11).toString();
-        r["opType"]     = q.value(12).toString();
+        // 位置信息只读取一次，同时写入两套键供展示层按优先级取用
+        const int cabId = q.value(4).toInt();
+        const QString cabName = q.value(5).toString();
+        const QString layer = q.value(6).toString();
+        const QString pos = q.value(7).toString();
+        r["mpmCabId"] = cabId;
+        r["mpmCabName"] = cabName;
+        r["mpmLayer"] = layer;
+        r["mpmPos"] = pos;
+        r["tiCabId"] = cabId;
+        r["tiCabName"] = cabName;
+        r["tiLayer"] = layer;
+        r["tiPos"] = pos;
+        r["opType"] = q.value(8).toString();
         return r;
     };
     return pagedOperationLogs(db,
@@ -625,14 +631,10 @@ QJsonObject RecordDAO::findCheckinLogs(int page, int pageSize)
         { checkinType, misplacedType },
         "SELECT log.created_at, log.content, log.target_id, "
         "       u.real_name, "
-        "       mpm.cabinet_id  AS ti_cab_id, "
-        "       cb.cabinet_name AS ti_cab_name, "
-        "       mpm.layer       AS ti_layer, "
-        "       mpm.position    AS ti_pos, "
-        "       mpm.cabinet_id  AS mpm_cab_id, "
-        "       cb.cabinet_name AS mpm_cab_name, "
-        "       mpm.layer       AS mpm_layer, "
-        "       mpm.position    AS mpm_pos, "
+        "       mpm.cabinet_id  AS loc_cab_id, "
+        "       cb.cabinet_name AS loc_cab_name, "
+        "       mpm.layer       AS loc_layer, "
+        "       mpm.position    AS loc_pos, "
         "       log.operation_type "
         "FROM sys_operation_log log "
         "LEFT JOIN sys_user u ON log.user_id = u.user_id "
@@ -734,6 +736,27 @@ QJsonObject RecordDAO::getLedgerStats() {
     s["categoryStats"] = categoryStats;
 
     return s;
+}
+
+/**
+ * @brief 查询业务复核视图全部记录，供导入导出页导出CSV使用
+ * @return 记录数组，每条含 event_time/user_name/operation_type/tool_name/alert_result/
+ *         tool_status/event_detail/source_type/source_key/sort_time；查询失败返回空数组
+ */
+QJsonArray RecordDAO::findOperationReviewAll() {
+    const QString sql = QStringLiteral(
+        "SELECT event_time, user_name, operation_type, tool_name, alert_result, "
+        "tool_status, event_detail, source_type, source_key, sort_time "
+        "FROM v_operation_review ORDER BY sort_time DESC");
+    QSqlQuery q = query(sql);
+    QJsonArray arr;
+    while (q.next()) {
+        arr.append(rowToJson(q));
+    }
+    if (arr.isEmpty() && q.lastError().isValid()) {
+        qWarning() << "[RecordDAO] findOperationReviewAll 查询失败:" << q.lastError().text();
+    }
+    return arr;
 }
 
 } // namespace db

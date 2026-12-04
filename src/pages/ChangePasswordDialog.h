@@ -7,9 +7,12 @@
 #include "components/BaseDialog.h"
 #include <QLineEdit>
 #include <QLabel>
+#include <QString>
 
 class NumKeypad;
-class QComboBox;
+class QPushButton;
+class QListWidget;
+class DelayedComboBox;
 
 class ChangePasswordDialog : public BaseDialog {
     Q_OBJECT
@@ -28,9 +31,9 @@ private slots:
     void onSubmit();
 
 private:
-    /// 构建用户名下拉框：显示姓名，itemData 存登录账号，UserRole+1 存 userId
+    /// 构建姓名下拉框：列出启用用户，选中项的 data 为用户编号
     void buildUserCombo();
-    /// 加载启用用户到用户名下拉框
+    /// 刷新姓名下拉框：仅列启用用户，显示姓名并携带用户编号
     void loadUsers();
     /// 构建单个密码输入行（只读输入框 + 安全键盘按钮）
     /// @param label 行标题（当前密码/新密码/确认新密码）
@@ -41,7 +44,7 @@ private:
     /// @param edit 目标输入框
     void openKeypad(QLineEdit* edit);
 
-    QComboBox* m_userCombo = nullptr;
+    DelayedComboBox* m_userCombo = nullptr;
     QLineEdit* m_oldPwdEdit = nullptr;
     QLineEdit* m_newPwdEdit = nullptr;
     QLineEdit* m_confirmPwdEdit = nullptr;

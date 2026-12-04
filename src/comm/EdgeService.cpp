@@ -18,6 +18,7 @@
  */
 #include "EdgeService.h"
 #include "EdgeLink.h"
+#include "../common/PositionFormatter.h"
 #include "../common/ProtocolAlertTypes.h"
 
 #include <QDate>
@@ -92,7 +93,7 @@ bool parseItems(const QJsonArray& arr, QList<RecognizeItem>& out, QString& issue
             issue = QStringLiteral("第%1项 alert_type 不是字符串或不在协议枚举内").arg(line);
             return false;
         }
-        const QString position = posValue.toString();
+        const QString position = common::normalizePosition(posValue.toString());
         if (seenPositions.contains(position)) {
             issue = QStringLiteral("第%1项货位 %2 重复上报").arg(line).arg(position);
             return false;

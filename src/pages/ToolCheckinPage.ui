@@ -2,6 +2,14 @@
 <ui version="4.0">
  <class>ToolCheckinPage</class>
  <widget class="QWidget" name="ToolCheckinPage">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>811</width>
+    <height>640</height>
+   </rect>
+  </property>
   <layout class="QVBoxLayout" name="mainLayout" stretch="0,1">
    <property name="spacing">
     <number>16</number>
@@ -35,6 +43,9 @@
 QTabBar::tab { background: #f0f2f5; color: #666; padding: 14px 28px; font-size: 17px; font-weight: 600; border-radius: 12px 12px 0 0; min-height: 48px; margin-right: 4px; }
 QTabBar::tab:selected { background: white; color: #4da3ff; border-bottom: 3px solid #4da3ff; }
 QTabBar::tab:hover { background: #e8f0fe; }</string>
+     </property>
+     <property name="currentIndex">
+      <number>1</number>
      </property>
      <widget class="QWidget" name="checkinTab">
       <attribute name="title">
@@ -83,7 +94,7 @@ QGroupBox::title{padding:0 10px;}</string>
               <property name="minimumSize">
                <size>
                 <width>0</width>
-                <height>44</height>
+                <height>64</height>
                </size>
               </property>
               <property name="cursor">
@@ -104,7 +115,7 @@ QPushButton:pressed { background: #2e7bd6; }</string>
               <property name="minimumSize">
                <size>
                 <width>0</width>
-                <height>44</height>
+                <height>66</height>
                </size>
               </property>
               <property name="cursor">
@@ -125,7 +136,7 @@ QPushButton:pressed { background: #d6e9ff; }</string>
               <property name="minimumSize">
                <size>
                 <width>0</width>
-                <height>44</height>
+                <height>66</height>
                </size>
               </property>
               <property name="cursor">
@@ -197,11 +208,11 @@ padding:8px 14px;</string>
 QTableWidget::item{padding:6px 10px;color:#333;border-bottom:1px solid #f3f3f3;}
 QHeaderView::section{background:#f8f9fb;color:#666;font-weight:600;font-size:14px;padding:8px 10px;border:none;border-bottom:2px solid #f0f0f0;}</string>
             </property>
-            <property name="selectionBehavior">
-             <enum>QAbstractItemView::SelectRows</enum>
-            </property>
             <property name="editTriggers">
              <set>QAbstractItemView::NoEditTriggers</set>
+            </property>
+            <property name="selectionBehavior">
+             <enum>QAbstractItemView::SelectRows</enum>
             </property>
             <attribute name="verticalHeaderVisible">
              <bool>false</bool>
@@ -308,8 +319,8 @@ QHeaderView::section{background:#f8f9fb;color:#666;font-weight:600;font-size:14p
              <widget class="QPushButton" name="resetBtn">
               <property name="minimumSize">
                <size>
-                <width>0</width>
-                <height>48</height>
+                <width>130</width>
+                <height>66</height>
                </size>
               </property>
               <property name="cursor">
@@ -329,8 +340,8 @@ QPushButton:pressed { background: #e8e8e8; }</string>
              <widget class="QPushButton" name="submitBtn">
               <property name="minimumSize">
                <size>
-                <width>0</width>
-                <height>48</height>
+                <width>156</width>
+                <height>64</height>
                </size>
               </property>
               <property name="cursor">
@@ -375,22 +386,12 @@ QPushButton:disabled { background: #cccccc; color: #888888; }</string>
         <number>0</number>
        </property>
        <item>
-        <widget class="QLabel" name="recordTitle">
-         <property name="styleSheet">
-          <string notr="true">font-size:20px;font-weight:bold;color:#1a1a2e;</string>
-         </property>
-         <property name="text">
-          <string>入库历史记录</string>
-         </property>
-        </widget>
-       </item>
-       <item>
         <widget class="QTableWidget" name="recordTable">
-         <property name="selectionBehavior">
-          <enum>QAbstractItemView::SelectRows</enum>
-         </property>
          <property name="editTriggers">
           <set>QAbstractItemView::NoEditTriggers</set>
+         </property>
+         <property name="selectionBehavior">
+          <enum>QAbstractItemView::SelectRows</enum>
          </property>
          <attribute name="verticalHeaderVisible">
           <bool>false</bool>
@@ -407,7 +408,7 @@ QPushButton:disabled { background: #cccccc; color: #888888; }</string>
          </column>
          <column>
           <property name="text">
-           <string>工具编号</string>
+           <string>空军编号</string>
           </property>
          </column>
          <column>
@@ -444,10 +445,10 @@ QPushButton:disabled { background: #cccccc; color: #888888; }</string>
          <property name="bottomMargin">
           <number>0</number>
          </property>
-           <item>
-      <widget class="PaginationBar" name="recordPaginationBar"/>
-     </item>
-   </layout>
+         <item>
+          <widget class="PaginationBar" name="recordPaginationBar" native="true"/>
+         </item>
+        </layout>
        </item>
       </layout>
      </widget>
@@ -472,22 +473,12 @@ QPushButton:disabled { background: #cccccc; color: #888888; }</string>
         <number>0</number>
        </property>
        <item>
-        <widget class="QLabel" name="checkoutRecordTitle">
-         <property name="styleSheet">
-          <string notr="true">font-size:20px;font-weight:bold;color:#1a1a2e;</string>
-         </property>
-         <property name="text">
-          <string>出库历史记录</string>
-         </property>
-        </widget>
-       </item>
-       <item>
         <widget class="QTableWidget" name="checkoutRecordTable">
-         <property name="selectionBehavior">
-          <enum>QAbstractItemView::SelectRows</enum>
-         </property>
          <property name="editTriggers">
           <set>QAbstractItemView::NoEditTriggers</set>
+         </property>
+         <property name="selectionBehavior">
+          <enum>QAbstractItemView::SelectRows</enum>
          </property>
          <attribute name="verticalHeaderVisible">
           <bool>false</bool>
@@ -504,7 +495,7 @@ QPushButton:disabled { background: #cccccc; color: #888888; }</string>
          </column>
          <column>
           <property name="text">
-           <string>工具编号</string>
+           <string>空军编号</string>
           </property>
          </column>
          <column>
@@ -532,7 +523,7 @@ QPushButton:disabled { background: #cccccc; color: #888888; }</string>
           <number>0</number>
          </property>
          <item>
-          <widget class="PaginationBar" name="checkoutRecordPaginationBar"/>
+          <widget class="PaginationBar" name="checkoutRecordPaginationBar" native="true"/>
          </item>
         </layout>
        </item>

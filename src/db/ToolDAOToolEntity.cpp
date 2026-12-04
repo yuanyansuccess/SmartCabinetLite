@@ -18,7 +18,7 @@ namespace {
 // 工具实体查询的公共列清单与表关联：按工具ID与按工具编号两处查询共用这一份，
 // 改列时只改这里，避免两处字段错位
 const QString kToolEntitySelectSql = QStringLiteral(
-    "SELECT t.tool_id, t.tool_code, t.tool_name, t.spec, t.category_id, "
+    "SELECT t.tool_id, t.tool_code, t.aircraft_no, t.serial_no, t.tool_name, t.spec, t.category_id, "
                          "COALESCE(mpm.cabinet_id, t.cabinet_id) AS cabinet_id, "
                          "t.machine_group_id, "
                          "COALESCE(mpm.layer, t.layer) AS layer, "
@@ -58,7 +58,7 @@ QList<ToolInfo> ToolDAO::findAllTools(int page, int pageSize, const QString& key
     // 位置维度查询必须包含 mapping_id：ToolInfo.mappingId 决定借用记录按位置还是按工具查询
     QString posSql = "SELECT "
                   "  mpm.mapping_id, "
-                  "  t.tool_id, t.tool_code, t.tool_name, t.spec, t.category_id, "
+                  "  t.tool_id, t.tool_code, t.aircraft_no, t.serial_no, t.tool_name, t.spec, t.category_id, "
                   "  t.machine_group_id, t.total_qty, t.current_qty, t.vision_tag, "
                   "  COALESCE(mpm.status, 'pending') AS status, "
                   "  t.is_recommended, t.recognition_method, t.document_path, "
@@ -330,10 +330,10 @@ ToolInfo ToolDAO::findToolByCode(const QString& code) {
  */
 int ToolDAO::insertTool(const ToolInfo& t) {
     // 位置不再写 tool_info 冗余列(cabinet_id/layer/position)，权威位置在 tool_position_mapping（由 addToolWithPosition 建映射）
-    return insertAndGetId("INSERT INTO tool_info (tool_code,tool_name,spec,category_id,"
+    return insertAndGetId("INSERT INTO tool_info (tool_code,aircraft_no,serial_no,tool_name,spec,category_id,"
                           "machine_group_id,total_qty,current_qty,vision_tag,status,"
-                          "is_recommended,recognition_method,document_path) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                          {t.toolCode, t.toolName, t.spec, t.categoryId,
+                          "is_recommended,recognition_method,document_path) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                          {t.toolCode, t.aircraftNo, t.serialNo, t.toolName, t.spec, t.categoryId,
                            t.machineGroupId, t.totalQty, t.currentQty, t.visionTag,
                            t.status, t.isRecommended, t.recognitionMethod, t.documentPath});
 }
@@ -345,10 +345,10 @@ int ToolDAO::insertTool(const ToolInfo& t) {
  */
 bool ToolDAO::updateTool(const ToolInfo& t) {
     // 位置不写 tool_info 冗余列(cabinet_id/layer/position)，权威位置在 tool_position_mapping（位置调整走入库/调整流程）
-    return execute("UPDATE tool_info SET tool_name=?,spec=?,category_id=?,"
+    return execute("UPDATE tool_info SET aircraft_no=?,serial_no=?,tool_name=?,spec=?,category_id=?,"
                    "machine_group_id=?,total_qty=?,vision_tag=?,status=?,is_recommended=?,"
                    "recognition_method=?,document_path=? WHERE tool_id=?",
-                   {t.toolName, t.spec, t.categoryId, t.machineGroupId,
+                   {t.aircraftNo, t.serialNo, t.toolName, t.spec, t.categoryId, t.machineGroupId,
                     t.totalQty, t.visionTag, t.status, t.isRecommended,
                     t.recognitionMethod, t.documentPath, t.toolId});
 }

@@ -6,7 +6,7 @@
 * 所有页面按钮最小48x48px（大按钮56px），字体16-18px
 * 输入框高度48px，字体16px
 * 圆角统一：按钮12-14px，输入框10-12px
-* 位置格式统一：柜号-层号-位号（两位补零，如A-01-03）
+* 位置格式统一：层号-位号（两位补零，如01-03）
 */
 #pragma once
 
@@ -509,11 +509,11 @@ public:
         return code;
     }
 
-    /// 格式化位置显示为 柜号-层号-位号（两位补零，如A-01-03）
-    /// @param cabinetName 柜体全名（如"A柜"），取首字母作为柜号
+    /// 格式化位置显示为 层号-位号（两位补零，如01-03）
+    /// @param cabinetName 柜体全名（显示格式不含柜号，参数保留供调用方统一传参）
     /// @param layer 层号字符串（如"03层"或"3"），提取数字后两位补零
     /// @param position 位号字符串（如"05位"或"5"），提取数字后两位补零
-    /// @return 格式化后的位置字符串，如"A-01-03"
+    /// @return 格式化后的位置字符串，如"01-03"
     static QString formatPosition(const QString& cabinetName, const QString& layer, const QString& position) {
         return common::formatPosition(cabinetName, layer, position);
     }

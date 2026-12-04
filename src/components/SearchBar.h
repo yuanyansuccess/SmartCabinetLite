@@ -20,7 +20,7 @@ public:
     /// 软键盘按钮（页面桥接用：connect 到各自的键盘调起槽函数）
     QPushButton* keyboardButton() const { return m_kbdBtn; }
 
-    /// 输入框左右内边距（默认16px；AlertLogsPage历史样式为14px）
+    /// 输入框左右内边距（默认16px）
     void setEditPadding(int leftRightPx);
 
     /// 占位文字

@@ -1,6 +1,6 @@
 /**
  * @file UserController.cpp
- * @brief 用户管理控制层实现：用户新增/编辑、启用禁用与口令维护
+ * @brief 用户管理控制层实现：用户新增/编辑与口令维护
  * @author 袁燕
  */
 #include "UserController.h"
@@ -100,20 +100,6 @@ bool UserController::updateUser(const User& user) {
 }
 
 /**
- * @brief 切换用户启用/禁用状态
- * @param userId 用户ID
- * @param status 目标状态，取 SC::USER_* 常量
- * @return true=更新成功
- */
-bool UserController::setUserStatus(int userId, const QString& status) {
-    // 启用/禁用切换对管理员账号同样生效；是否禁止禁用管理员属产品需求，见 docs/ARCHITECTURE.md 遗留待办
-    User u = m_dao.findUserById(userId);
-    bool ok = m_dao.updateUserStatus(userId, status);
-    if (ok) emit userStatusChanged(userId, u.status, status);
-    return ok;
-}
-
-/**
  * @brief 用户自助修改口令
  * @param userId 用户ID
  * @param oldPwd 原口令（需与库中哈希比对通过）
@@ -193,6 +179,15 @@ bool UserController::resetPassword(int userId, const QString& newPwd, bool mustC
     if (!m_dao.updateUserPassword(userId, newHash, newSalt)) return false;
     if (mustChange) m_dao.setMustChangePwd(userId, 1);
     return true;
+}
+
+/**
+ * @brief 判断用户是否仍有未归还工具（借用中/已逾期）
+ * @param userId 用户ID
+ * @return true=存在未归还的借用记录，此时不允许删除该用户
+ */
+bool UserController::hasActiveBorrows(int userId) {
+    return m_recordDao.hasActiveBorrowsByUser(userId);
 }
 
 /**

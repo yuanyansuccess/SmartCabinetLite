@@ -15,10 +15,10 @@
 #include "components/MessageDialog.h"  // 锁定警示弹窗（表单红字外的醒目提示）
 #include "pages/ForgotPasswordDialog.h"  // 忘记密码（刷脸验证后自助改密）
 #include "pages/ChangePasswordDialog.h"  // 修改密码（选择用户+校验当前密码）
-#include "controller/UserController.h"  // 姓名下拉框加载启用用户
+#include "components/DelayedComboBox.h"  // 姓名下拉框（延迟展开，规避触屏同手势误关）
+#include "controller/UserController.h"  // 姓名选择加载启用用户
 #include <QVBoxLayout>
 #include <QHBoxLayout>
-#include <QComboBox>
 #include <QStackedWidget>
 #include <QSpacerItem>
 #include <QDialog>
@@ -129,23 +129,24 @@ LoginPage::~LoginPage() {
 //   姓名/密码输入、软键盘、登录校验
 // ==============================================================
 /**
- * @brief 加载启用用户到姓名下拉框，显示姓名、itemData 存登录账号
- * @note 通过 UserController 取数，不直连数据库；刷新时尽量保留已选项
+ * @brief 刷新姓名下拉框：仅列出启用用户，尽量保留当前选中项
+ * @note 通过 UserController 取数，不直连数据库；选中项的 data 为登录账号
  */
 void LoginPage::loadUserCombo() {
     if (!m_userCombo) return;
     const QString currentUsername = m_userCombo->currentData().toString();
-    m_userCombo->clear();
     UserController ctrl;
     const UserController::PageResult result = ctrl.getUserList(
         1, SC::PAGE_SIZE_UNLIMITED, QString(), SC::USER_ACTIVE);
-    int selectedIndex = -1;
+    m_userCombo->clear();
+    int restoreIndex = -1;
     for (const User& user : result.list) {
-        const int index = m_userCombo->count();
         m_userCombo->addItem(user.realName, user.username);
-        if (user.username == currentUsername) selectedIndex = index;
+        if (restoreIndex < 0 && user.username == currentUsername) {
+            restoreIndex = m_userCombo->count() - 1;
+        }
     }
-    if (selectedIndex >= 0) m_userCombo->setCurrentIndex(selectedIndex);
+    if (restoreIndex >= 0) m_userCombo->setCurrentIndex(restoreIndex);
 }
 
 /**
@@ -210,7 +211,7 @@ void LoginPage::onPasswordLogin() {
     const QString username = m_userCombo ? m_userCombo->currentData().toString() : QString();
     const QString password = m_passwordEdit->text();
 
-    // 姓名从下拉框选取，选中项的登录账号为空说明尚未选择用户
+    // 姓名从下拉框选取，未选择时账号为空
     if (username.isEmpty()) {
         m_errorLabel->setText(QStringLiteral("请选择用户"));
         m_errorLabel->setVisible(true);
@@ -353,7 +354,7 @@ void LoginPage::resetPageState() {
 
 /// 清除所有表单输入和采集数据
 void LoginPage::clearAllForms() {
-    if (m_userCombo && m_userCombo->count() > 0) m_userCombo->setCurrentIndex(0);
+    if (m_userCombo) m_userCombo->setCurrentIndex(0);
     if (m_passwordEdit) m_passwordEdit->clear();
     m_samples.clear();
     m_captureCount = 0;
@@ -402,7 +403,7 @@ void LoginPage::retryFace() {
     m_logoutSuppressed = false;
     m_logoutSuppressUntilMs = 0;
     m_errorLabel->setVisible(false);
-    if (m_userCombo && m_userCombo->count() > 0) m_userCombo->setCurrentIndex(0);
+    if (m_userCombo) m_userCombo->setCurrentIndex(0);
     m_passwordEdit->clear();
     m_captureCount = 0;
     m_samples.clear();
@@ -415,12 +416,12 @@ void LoginPage::retryFace() {
 
 
 /**
- * @brief 页面显示事件：恢复人脸识别、刷新用户下拉、定位退出按钮
+ * @brief 页面显示事件：恢复人脸识别、刷新用户列表、定位退出按钮
  * @param event 事件对象，由 Qt 事件系统传入
  */
 void LoginPage::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
-    // 每次显示都刷新用户下拉：覆盖注销期间新增/启用的用户（构造时只加载一次会过期）
+    // 每次显示都刷新用户列表：覆盖注销期间新增/启用的用户（构造时只加载一次会过期）
     loadUserCombo();
     // 回到登录页且识别未运行（注销后）→ 自动恢复人脸识别，避免摄像头停着不工作
     if (!m_faceRecognitionActive) {
@@ -585,11 +586,10 @@ void LoginPage::setFaceResult(FaceResult state) {
  */
 bool LoginPage::eventFilter(QObject* obj, QEvent* event) {
     if (event->type() == QEvent::MouseButtonPress) {
-        // 姓名为下拉框由 Qt 自行展开，无需拦截；仅处理密码框唤起数字键盘
+        // 姓名下拉框的弹窗由其自身处理；此处仅处理密码框唤起数字键盘
         if (obj == m_passwordEdit) {
-            // 此刻若仍有活跃的 Qt::Popup 弹窗（如姓名下拉列表尚未完全收起），
-            // 同轮事件里再弹键盘会与 popup 关闭竞态（键盘闪关/下拉闪关），
-            // 延迟到下一轮事件循环再唤起键盘，错开同轮 popup 栈
+            // 此刻若仍有活跃的 Qt::Popup 弹窗，同轮事件里再弹键盘会与 popup
+            // 关闭竞态（键盘闪关），延迟到下一轮事件循环再唤起键盘
             if (QApplication::activePopupWidget()) {
                 QTimer::singleShot(0, this, &LoginPage::onPasswordFieldClicked);
                 return true;

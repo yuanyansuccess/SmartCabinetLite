@@ -1384,7 +1384,7 @@ void ToolCheckinPage::loadCheckinRecords() {
     for (int i = 0; i < list.size(); ++i) {
         QJsonObject r = list[i].toObject();
         QString contentStr = r["content"].toString();
-        QRegularExpression rePos("位置([A-Z]-\\d+-\\d+)");
+        QRegularExpression rePos("位置((?:[A-Z]-)?\\d+-\\d+)");
         QRegularExpressionMatch mPos = rePos.match(contentStr);
         if (mPos.hasMatch()) {
             r["posFromContent"] = mPos.captured(1);
@@ -1430,6 +1430,8 @@ void ToolCheckinPage::loadCheckinRecords() {
             QRegularExpressionMatch mPosContent = rePosContent.match(content);
             if (mPosContent.hasMatch()) {
                 posDisplay = mPosContent.captured(1);
+                // 历史日志位置串带柜号字母前缀，仅显示时去掉（多货位串每段都去），日志原文与比对键不变
+                posDisplay.remove(QRegularExpression(QStringLiteral("[A-Za-z]-")));
             } else {
                 int mpmCabId = r["mpmCabId"].toInt();
                 if (mpmCabId > 0) {

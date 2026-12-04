@@ -42,8 +42,8 @@ class Host:
         """姓名下拉框选择用户 + 数字软键盘输入口令登录（与人工操作路径一致）。"""
         self.app.click_button("使用账号密码登录", substring=True)
         time.sleep(1.0)
-        # 姓名为 QComboBox 下拉：按 objectName=userCombo 选中目标用户
-        self.app.set_combo("userCombo", username)
+        # 姓名为 QComboBox 下拉：按 objectName=userSelectBtn 选中目标用户
+        self.app.set_combo("userSelectBtn", username)
         time.sleep(0.5)
         # 点击密码框唤起数字键盘（页面此时唯一可见 Edit 即密码框）
         pwd_edit = self.app._spec().child_window(control_type="Edit", found_index=0)

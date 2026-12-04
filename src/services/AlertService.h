@@ -69,6 +69,15 @@ public:
     void recordCabinetCloseFailed(int userId, const QString& message,
                                   const QString& scene = QStringLiteral("借用归还"));
 
+    /**
+     * @brief 归还逾期时写一条操作告警（关联借用人与工具）
+     * @param borrowerUserId 借用人ID（sys_alert.user_id，0时不关联用户）
+     * @param toolId 关联工具ID（0时不关联工具）
+     * @param message 告警内容（含工具名、编号、超期时长）
+     * @note 类型编码 overdue 在字典被停用时跳过写入并记警告，不产生坏数据
+     */
+    void recordOverdueAlert(int borrowerUserId, int toolId, const QString& message);
+
     // ── 读路径（告警域查询统一入口） ──
 
     /// 所有启用的告警类型（筛选下拉）

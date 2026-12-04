@@ -7,9 +7,11 @@
 #include "ui_LedgerStatsPage.h"
 #include <QTableWidget>  // 统计明细表格
 #include "BatchImportDialog.h"  // 人员批量导入对话框
+#include "ToolImportDialog.h"  // 工具导入对话框
 #include "utils/StyleHelper.h"
 #include "services/SettingService.h"
-#include "components/SingleSelectFilter.h"  // 通用单选筛选组件
+#include "components/TableHeaderFilter.h"  // 分类列表头单选筛选
+#include "components/FilterHeaderView.h"   // 自绘筛选三角的表头视图
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGridLayout>
@@ -19,12 +21,10 @@
 #include <QTimer>
 #include <QVariantMap>
 #include "components/MessageDialog.h"
-#include "common/Constants.h"  // SC::ALERT_*_TYPES 告警类别与分页常量
 #include "common/DiskSpaceGuard.h"  // 导出前磁盘容量保护
 #include <QFile>
 #include <QTextStream>
 #include <QDir>
-#include <QProcess>
 #include <QStandardPaths>
 #include <QDateTime>
 #ifdef Q_OS_WIN
@@ -49,10 +49,13 @@ LedgerStatsPage::~LedgerStatsPage() {
  * @brief 构建页面界面：读取 .ui 静态布局并补充动态控件
  */
 void LedgerStatsPage::setupUI() {
-    // 桥接.ui控件（业务逻辑沿用m_成员，零改动）
-    m_exportLedgerBtn = ui->exportLedgerBtn;
+    // 桥接.ui控件至业务成员
+    m_exportDataBtn = ui->exportDataBtn;
     m_categoryTable = ui->categoryTable;
-    connect(m_exportLedgerBtn, &QPushButton::clicked, this, &LedgerStatsPage::onExportLedger);
+    // 用自绘筛选三角的自定义表头替换分类表默认表头
+    m_filterHeader = new FilterHeaderView(m_categoryTable);
+    m_categoryTable->setHorizontalHeader(m_filterHeader);
+    connect(m_exportDataBtn, &QPushButton::clicked, this, &LedgerStatsPage::onExportData);
 
     // 人员批量导入：模板下载 → Excel上传 → 校验 → 批量入库；
     // 对话框内部自带成功/失败反馈，用户列表回到人员管理页时随页面刷新自动更新
@@ -61,9 +64,11 @@ void LedgerStatsPage::setupUI() {
         dlg.exec();
     });
 
-    // 系统/操作日志导出：按告警类别取全量数据生成CSV到桌面log文件夹
-    connect(ui->exportOperationLogBtn, &QPushButton::clicked, this, &LedgerStatsPage::onExportOperationLog);
-    connect(ui->exportSystemLogBtn, &QPushButton::clicked, this, &LedgerStatsPage::onExportSystemLog);
+    // 工具导入：弹出与人员导入一致的界面框架，导入规则确定后再补文件解析与入库
+    connect(ui->importToolBtn, &QPushButton::clicked, this, [this]() {
+        ToolImportDialog dlg(this);
+        dlg.exec();
+    });
 
     // 统计卡片行（卡片挂载数字滚动动画属性，运行时构建）
     auto createCard = [&](const QString& labelText, QLabel*& valLabel, const QString& color) -> QWidget* {
@@ -94,41 +99,32 @@ void LedgerStatsPage::setupUI() {
     ui->cardsLayout->addWidget(createCard(QStringLiteral("当前借用中"), m_currentBorrowedLabel, StyleHelper::warningColor()));
     ui->cardsLayout->addWidget(createCard(QStringLiteral("逾期未还"), m_overdueLabel, StyleHelper::dangerColor()));
 
-    // 时间筛选 自定义单选组件，动态创建后装入.ui预留槽位
-    m_periodFilter = new SingleSelectFilter(QStringLiteral("本月"), this);
-    m_periodFilter->setOptions({QStringLiteral("本月"), QStringLiteral("本季度"), QStringLiteral("本年度"), QStringLiteral("全部")});
-    connect(m_periodFilter, &SingleSelectFilter::selectionChanged, this, [this](const QString&) { onFilterChanged(); });
-    ui->filterSlotLayout->addWidget(m_periodFilter);
+    // 统计周期筛选由分类列表头的单选按钮承担，随分类表一并存在于本页
+    setupHeaderFilter();
 
-    // 统计区块暂时隐藏：导入导出页只保留标题栏与导出/导入按钮。
-    // 控件仍保留（loadStats 继续刷新数据不影响），后续如需恢复删除以下 setVisible(false) 即可。
+    // 导入导出页只显示标题栏与导入/导出按钮，统计控件保留但不显示
     ui->cardsContainer->setVisible(false);   // 统计卡片行（总借用/归还/借用中/逾期）
-    ui->filterLabel->setVisible(false);      // "统计周期"标签
-    ui->filterSlot->setVisible(false);       // 统计周期筛选组件槽位
     ui->catTitle->setVisible(false);         // "工具分类统计"标题
-    ui->categoryTable->setVisible(false);    // 工具分类统计表
+    ui->categoryTable->setVisible(false);    // 工具分类统计表（整表隐藏，统计周期筛选入口随表不可见）
 
-    // ── 4个导出/导入按钮：尺寸、样式与首页菜单卡片一致，整体在页面居中 ──
-    // 从标题栏移除按钮（标题栏仅留"导入导出"标题），改为下方居中网格
+    // ── 3个功能按钮：尺寸、样式与首页菜单卡片一致，整体在页面居中 ──
+    // 从标题栏移除按钮（标题栏仅留"导入导出"标题），按钮居中排布于下方网格
     ui->titleBar->removeWidget(ui->importUserBtn);
-    ui->titleBar->removeWidget(ui->exportLedgerBtn);
-    ui->titleBar->removeWidget(ui->exportOperationLogBtn);
-    ui->titleBar->removeWidget(ui->exportSystemLogBtn);
+    ui->titleBar->removeWidget(ui->importToolBtn);
+    ui->titleBar->removeWidget(ui->exportDataBtn);
 
     // 图标在上、文字在下，与首页菜单卡片视觉一致
     ui->importUserBtn->setText(QStringLiteral("👥\n人员批量导入"));
-    ui->exportLedgerBtn->setText(QStringLiteral("📊\n台账导出"));
-    ui->exportOperationLogBtn->setText(QStringLiteral("📝\n操作日志导出"));
-    ui->exportSystemLogBtn->setText(QStringLiteral("🚨\n系统日志导出"));
+    ui->importToolBtn->setText(QStringLiteral("🔧\n工具导入"));
+    ui->exportDataBtn->setText(QStringLiteral("📤\n导出数据"));
 
-    // 1行4列网格，列间距24，整体水平居中
+    // 1行3列网格，列间距24，整体水平居中
     auto* grid = new QGridLayout();
     grid->setSpacing(24);
     grid->setContentsMargins(0, 0, 0, 0);
     grid->addWidget(ui->importUserBtn, 0, 0);
-    grid->addWidget(ui->exportLedgerBtn, 0, 1);
-    grid->addWidget(ui->exportOperationLogBtn, 0, 2);
-    grid->addWidget(ui->exportSystemLogBtn, 0, 3);
+    grid->addWidget(ui->importToolBtn, 0, 1);
+    grid->addWidget(ui->exportDataBtn, 0, 2);
 
     auto* centerWrap = new QWidget(this);
     auto* ch = new QHBoxLayout(centerWrap);
@@ -148,12 +144,31 @@ void LedgerStatsPage::setupUI() {
 }
 
 /**
- * @brief LedgerStatsPage::updateExportButtonSize 的业务实现
+ * @brief 注册统计周期单选筛选控制器到分类表自绘表头，控制器隐藏后仅作为弹窗入口
+ * @details 表头文字由表格自身绘制，筛选控制器只提供下拉选项；选项为本月、本季度、本年度、全部
+ */
+void LedgerStatsPage::setupHeaderFilter() {
+    m_periodHeader = new TableHeaderFilter(QStringLiteral("分类"), m_categoryTable, true);
+    m_periodHeader->setObjectName(QStringLiteral("periodHeaderFilter"));
+    m_periodHeader->setOptions({QStringLiteral("本月"), QStringLiteral("本季度"), QStringLiteral("本年度"), QStringLiteral("全部")});
+    m_periodHeader->setSelected(QStringList{ m_periodValue });
+    connect(m_periodHeader, &TableHeaderFilter::selectionChanged, this,
+            [this](const QStringList& selected) {
+                m_periodValue = selected.isEmpty() ? QStringLiteral("全部") : selected.first();
+                loadStats();
+            });
+    // 注册到自绘表头：由表头绘制三角并弹出筛选，控制器自身隐藏
+    m_filterHeader->setFilterColumn(0, m_periodHeader);
+    m_periodHeader->hide();
+}
+
+/**
+ * @brief 按首页菜单卡片尺寸重算导入/导出按钮大小
  */
 void LedgerStatsPage::updateExportButtonSize()
 {
-    // 与首页菜单卡片一致：4列、左右边距60、列间距24，约束[150,240]，保持240:225比例
-    constexpr int columns = 4, sideMargin = 60, spacing = 24;
+    // 与首页菜单卡片一致：3列、左右边距60、列间距24，约束[150,240]，保持240:225比例
+    constexpr int columns = 3, sideMargin = 60, spacing = 24;
     const int available = qMax(0, this->width() - sideMargin * 2 - spacing * (columns - 1));
     const int w = qBound(150, available / columns, 240);
     const int h = qRound(w * 225.0 / 240.0);
@@ -170,8 +185,7 @@ void LedgerStatsPage::updateExportButtonSize()
      .arg(w).arg(h)
      .arg(StyleHelper::primaryColor());
 
-    for (auto* b : { ui->importUserBtn, ui->exportLedgerBtn,
-                     ui->exportOperationLogBtn, ui->exportSystemLogBtn }) {
+    for (auto* b : { ui->importUserBtn, ui->importToolBtn, ui->exportDataBtn }) {
         b->setStyleSheet(qss);
         b->setFixedSize(w, h);
     }
@@ -192,11 +206,6 @@ void LedgerStatsPage::resizeEvent(QResizeEvent* event)
  * @brief 刷新页面数据与统计显示
  */
 void LedgerStatsPage::refresh() { loadStats(); }
-
-/**
- * @brief 处理筛选
- */
-void LedgerStatsPage::onFilterChanged() { loadStats(); }
 
 /**
  * @brief 加载统计
@@ -225,21 +234,20 @@ void LedgerStatsPage::loadStats() {
 }
 
 /**
- * @brief BOM 与内容编码不一致会导致 Excel 打开乱码。 CSV 以 UTF-8 BOM 字节流写入：QTextStream 默认跟随系统 GBK， 台账导出：生成CSV文件并保存到桌面
+ * @brief 导出业务复核视图全部数据为CSV文件，保存到桌面
  */
-void LedgerStatsPage::onExportLedger() {
-    QString csv = generateCSV();
-    if (csv.isEmpty()) {
-        MessageDialog::showError(this, QStringLiteral("导出失败"), QStringLiteral("没有可导出的台账数据。"));
+void LedgerStatsPage::onExportData() {
+    SettingService svc;
+    QJsonArray rows = svc.getOperationReviewData();
+    if (rows.isEmpty()) {
+        MessageDialog::showWarning(this, QStringLiteral("提示"), QStringLiteral("当前没有可导出的数据"));
         return;
     }
 
     QString desktopPath = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+    DiskGuard::ensureFreePercent(desktopPath, { QStringLiteral("操作复核导出_*.csv") });
 
-    // 磁盘容量保护：可用比例不足时先静默清理最旧的台账导出文件，用户无感知
-    DiskGuard::ensureFreePercent(desktopPath, { QStringLiteral("台账导出_*.csv") });
-
-    QString fileName = QStringLiteral("台账导出_%1.csv")
+    QString fileName = QStringLiteral("操作复核导出_%1.csv")
         .arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss"));
     QString filePath = QDir(desktopPath).filePath(fileName);
 
@@ -250,141 +258,47 @@ void LedgerStatsPage::onExportLedger() {
         return;
     }
 
-    // 直接用二进制方式写入UTF-8字节流：BOM + UTF-8内容
-    file.write("\xEF\xBB\xBF");              // UTF-8 BOM (3字节)
-    file.write(csv.toUtf8());                // CSV内容转UTF-8字节流
-    file.close();
-
-    showExportSuccess(filePath);
-}
-
-/**
- * @brief 生成台账CSV内容
- * @return 返回生成的字符串（失败时可能为空串）
- */
-QString LedgerStatsPage::generateCSV() {
-    SettingService svc;
-    QJsonObject stats = svc.getLedgerStats();
+    auto cell = [](const QString& text) {
+        QString value = text;
+        if (value.contains(",") || value.contains("\"")) {
+            value.replace("\"", "\"\"");
+            value = "\"" + value + "\"";
+        }
+        return value;
+    };
 
     QString csv;
     QTextStream ts(&csv);
-
-    // 概览统计
-    ts << QStringLiteral("=== 台账概览统计 ===\n");
-    ts << QStringLiteral("总借用次数,%1\n").arg(stats["totalBorrows"].toInt());
-    ts << QStringLiteral("总归还次数,%1\n").arg(stats["totalReturns"].toInt());
-    ts << QStringLiteral("当前借用中,%1\n").arg(stats["currentBorrowed"].toInt());
-    ts << QStringLiteral("逾期未还,%1\n\n").arg(stats["overdueCount"].toInt());
-
-    // 分类统计
-    ts << QStringLiteral("=== 工具分类统计 ===\n");
-    ts << QStringLiteral("分类,总数量,借出中,可用\n");
-    QJsonArray categoryStats = stats["categoryStats"].toArray();
-    for (int i = 0; i < categoryStats.size(); ++i) {
-        QJsonObject cs = categoryStats[i].toObject();
-        ts << QStringLiteral("%1,%2,%3,%4\n")
-            .arg(cs["category"].toString())
-            .arg(cs["totalCount"].toInt())
-            .arg(cs["borrowedCount"].toInt())
-            .arg(cs["availableCount"].toInt());
+    ts << QStringLiteral("操作时间,操作人,操作类型,工具名称,告警结果,工具状态,事件详情,来源类型,来源标识,排序时间\n");
+    for (int i = 0; i < rows.size(); ++i) {
+        QJsonObject row = rows[i].toObject();
+        ts << cell(row["event_time"].toString()) << ','
+           << cell(row["user_name"].toString()) << ','
+           << cell(row["operation_type"].toString()) << ','
+           << cell(row["tool_name"].toString()) << ','
+           << cell(row["alert_result"].toString()) << ','
+           << cell(row["tool_status"].toString()) << ','
+           << cell(row["event_detail"].toString()) << ','
+           << cell(row["source_type"].toString()) << ','
+           << cell(row["source_key"].toString()) << ','
+           << cell(row["sort_time"].toString()) << '\n';
     }
 
-
-    // 导出信息
-    ts << QStringLiteral("\n=== 导出信息 ===\n");
-    ts << QStringLiteral("导出时间,%1\n").arg(QDateTime::currentDateTime().toString(SC::TIMESTAMP_FORMAT));
-    ts << QStringLiteral("统计周期,%1\n").arg(m_periodFilter ? m_periodFilter->selectedText() : QStringLiteral("全部"));
-
-    return csv;
-}
-
-/**
- * @brief 导出成功提示
- * @param path 文件路径
- */
-void LedgerStatsPage::showExportSuccess(const QString& path) {
-    MessageDialog::showSuccess(this, QStringLiteral("导出成功"),
-        QStringLiteral("台账数据已成功导出！\n\n文件位置：\n%1").arg(path));
-}
-
-// ==================== 系统/操作日志导出 ====================
-
-/**
- * @brief 导出操作日志：按操作告警类别取全量数据生成CSV
- */
-void LedgerStatsPage::onExportOperationLog() {
-    exportAlertsToCsv(SC::ALERT_OPERATION_TYPES.join(","), QStringLiteral("alert_logs_operation"));
-}
-
-/**
- * @brief 导出系统日志：按系统告警类别取全量数据生成CSV
- */
-void LedgerStatsPage::onExportSystemLog() {
-    exportAlertsToCsv(SC::ALERT_SYSTEM_TYPES.join(","), QStringLiteral("alert_logs_system"));
-}
-
-/**
- * @brief 按告警类别导出日志CSV到桌面log文件夹
- * @param dbType 逗号分隔的告警类型编码串，限定导出的告警类别范围
- * @param filePrefix 导出文件名前缀，用于区分操作/系统两类文件
- */
-void LedgerStatsPage::exportAlertsToCsv(const QString& dbType, const QString& filePrefix) {
-    // 服务端单次大页查询取该类别全部告警
-    SettingService svc;
-    QJsonObject pageResult = svc.getAllAlerts(1, SC::PAGE_SIZE_UNLIMITED, dbType, QString(), QString());
-    QJsonArray list = pageResult["list"].toArray();
-
-    if (list.isEmpty()) {
-        MessageDialog::showWarning(this, QStringLiteral("提示"), QStringLiteral("当前没有日志数据可导出"));
-        return;
-    }
-
-    // 保存到桌面log文件夹（不存在则创建）
-    QString logDir = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation) + "/log";
-    if (!QDir(logDir).exists()) QDir().mkpath(logDir);
-
-    // 磁盘容量保护：可用比例不足时先静默清理最旧的导出文件，用户无感知
-    DiskGuard::ensureFreePercent(logDir, { QStringLiteral("alert_logs_*.csv") });
-
-    QString filePath = logDir + "/" + filePrefix + "_" +
-        QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss") + ".csv";
-
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        MessageDialog::showError(this, QStringLiteral("导出失败"),
-            QStringLiteral("无法创建文件: %1").arg(filePath));
-        return;
-    }
-
-    QTextStream stream(&file);
-    // Qt6默认UTF-8，写BOM头确保Excel正确识别中文
-    stream << "\xEF\xBB\xBF";
-
-    // 表头：告警时间,告警类型,告警内容（与告警日志页面三列一致）
-    stream << QStringLiteral("告警时间,告警类型,告警内容\n");
-
-    for (int i = 0; i < list.size(); ++i) {
-        QJsonObject alert = list[i].toObject();
-        QString time = alert["createdAt"].toString();
-        if (time.length() > 19) time = time.left(19);
-
-        auto cell = [](QString text) {
-            // 字段内容含逗号或引号时用引号包裹，保证CSV解析正确
-            if (text.contains(",") || text.contains("\"")) {
-                text.replace("\"", "\"\"");
-                text = "\"" + text + "\"";
-            }
-            return text;
-        };
-
-        stream << cell(time) << ","                        // 告警时间
-               << cell(alert["alertType"].toString()) << ","  // 告警类型
-               << cell(alert["content"].toString()) << "\n";  // 告警内容
-    }
+    file.write("\xEF\xBB\xBF");
+    file.write(csv.toUtf8());
     file.close();
 
+    showExportSuccess(filePath, rows.size());
+}
+
+/**
+ * @brief 显示导出成功提示
+ * @param path CSV 文件完整路径
+ * @param rowCount 导出的记录条数
+ */
+void LedgerStatsPage::showExportSuccess(const QString& path, int rowCount) {
     MessageDialog::showSuccess(this, QStringLiteral("导出成功"),
-        QStringLiteral("已导出 %1 条日志记录\n文件位置: %2").arg(list.size()).arg(filePath));
+        QStringLiteral("已导出 %1 条数据\n\n文件位置：\n%2").arg(rowCount).arg(path));
 }
 
 /**

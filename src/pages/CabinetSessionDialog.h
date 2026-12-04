@@ -49,6 +49,8 @@ public:
 signals:
     /// 会话内顶栏点击"注销"：先结束会话，主窗口收到后执行注销回登录页
     void logoutRequested();
+    /// 会话内顶栏点击"维护"：请求主窗口全屏打开维护弹窗
+    void maintenanceRequested();
 
 public slots:
     // MainWindow 适配层转发的开箱/识别结果（与出入库页同款接线方式）
@@ -90,7 +92,7 @@ private:
         int toolId = 0;
         QString toolCode;
         QString toolName;
-        QString position;        // 格式化后货位（A-01-02），与识别 spot.position 对齐
+        QString position;        // 格式化后货位（01-02），与识别 spot.position 对齐
     };
     QList<StockItem> m_baselineStock;        // 开柜基线（在库货位快照）
 

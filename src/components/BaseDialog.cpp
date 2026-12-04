@@ -16,17 +16,35 @@
 #include <QTimer>
 #include <QWindow>
 #include <QEventLoop>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 namespace {
 
 // 窗口映射后重新居中的时间点（毫秒）：0 处理本轮事件，60/200 吸收窗口管理器的异步重排与后到的布局变化
 const int kRecenterDelaysMs[] = {0, 60, 200};
 
+// 弹窗刚显示时忽略系统关闭的窗口时长（毫秒），覆盖触屏同手势尾部事件的到达窗口
+const int kIgnoreSystemCloseMs = 600;
+
 } // namespace
 
 BaseDialog::BaseDialog(QWidget* parent, int cardWidth)
     : QDialog(parent)
 {
+#ifdef Q_OS_WIN
+    // 触屏点击同手势尾部事件会隐藏原生窗口，Qt 层 isVisible 仍为真；持续校正原生可见性
+    auto* keepVisible = new QTimer(this);
+    QObject::connect(keepVisible, &QTimer::timeout, this, [this]() {
+        if (!isVisible() || !windowHandle()) return;
+        HWND hwnd = reinterpret_cast<HWND>(winId());
+        if (hwnd && !::IsWindowVisible(hwnd)) {
+            ::ShowWindow(hwnd, SW_SHOW);
+        }
+    });
+    keepVisible->start(10);
+#endif
     setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
     setAttribute(Qt::WA_TranslucentBackground);
     setModal(true);
@@ -209,28 +227,28 @@ void BaseDialog::centerOnParent(QWidget* dialog)
 }
 
 /**
- * @brief 排空当前事件派发，让已入队的事件先处理完再返回
- *
- * 模态对话框在按钮/触摸事件派发栈内被同步 exec() 时，会压在派发栈上引发
- * 弹窗尺寸协商异常或界面假死。此处用 QEventLoop + QTimer::singleShot(0)
- * 让本轮事件派发先结束、在干净的事件循环轮次里继续，之后再弹出对话框。
- */
-void BaseDialog::drainEventDispatch()
-{
-    QEventLoop loop;
-    QTimer::singleShot(0, &loop, &QEventLoop::quit);
-    loop.exec();
-}
-
-/**
  * @brief 显示事件：居中到父窗口，并在映射稳定后按多个时间点重新校准位置
  * @param event 显示事件对象
  */
 void BaseDialog::showEvent(QShowEvent* event)
 {
     QDialog::showEvent(event);
+    m_shownAt.restart();
     // 统一走 centerAndKeep：立即居中 + 多时间点重校准，兼容麒麟等窗口管理器
     centerAndKeep(this);
+}
+
+/**
+ * @brief 处理窗口关闭事件：保护期内忽略系统投递的关闭，用户主动关闭仍生效
+ * @param event 关闭事件对象
+ */
+void BaseDialog::closeEvent(QCloseEvent* event)
+{
+    if (m_shownAt.isValid() && m_shownAt.elapsed() < kIgnoreSystemCloseMs) {
+        event->ignore();
+        return;
+    }
+    QDialog::closeEvent(event);
 }
 
 /**

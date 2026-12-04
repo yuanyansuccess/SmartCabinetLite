@@ -92,7 +92,7 @@ private:
         int mappingId = 0;   // 出库行的位置映射ID（入库行为0）
         QString toolCode;    // 工具编号
         QString toolName;    // 工具名称
-        QString position;    // 位置展示串（A-01-02）
+        QString position;    // 位置展示串（01-02）
         QJsonObject posInfo; // 位置原始信息（cabinetId/layer/position等，入库执行用）
         bool borrowedOut = false; // true=该出库行是"已借出未归还"转出库（工具不在柜内，不需要开箱）
     };

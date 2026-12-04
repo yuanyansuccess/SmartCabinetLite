@@ -1,6 +1,6 @@
 /**
  * @file UserController.h
- * @brief 用户管理控制层：用户新增/编辑、启用禁用与口令维护
+ * @brief 用户管理控制层：用户新增/编辑与口令维护
  * @author 袁燕
  */
 #pragma once
@@ -28,11 +28,12 @@ public:
     bool        isNameExists(const QString& name, int excludeUserId = 0);
     int         createUser(const User& user, const QString& password);
     bool        updateUser(const User& user);
-    bool        setUserStatus(int userId, const QString& status);
     bool        changePassword(int userId, const QString& oldPwd, const QString& newPwd);
     /// 首次登录强制改密：初始口令是公开默认值，校验原口令无意义，故不校验原口令
     bool        forceChangePassword(int userId, const QString& newPwd);
     bool        resetPassword(int userId, const QString& newPwd, bool mustChange = true);
+    /// 判断用户是否仍有未归还工具（人员管理列表置灰删除按钮用）
+    bool        hasActiveBorrows(int userId);
     /**
      * @brief 删除用户（软删除）：无未归还工具时置为 deleted 并清空人脸特征
      * @param userId 用户ID
@@ -44,7 +45,6 @@ public:
 signals:
     void userCreated(int userId);
     void userUpdated(int userId);
-    void userStatusChanged(int userId, const QString& oldStatus, const QString& newStatus);
 
 private:
     db::UserDAO m_dao;

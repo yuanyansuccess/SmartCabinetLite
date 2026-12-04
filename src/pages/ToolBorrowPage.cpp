@@ -496,7 +496,7 @@ void ToolBorrowPage::loadBorrowRecords() {
         m_recordTable->setItem(i, 0, new QTableWidgetItem(r["borrowTime"].toString()));
         m_recordTable->setItem(i, 1, new QTableWidgetItem(r["toolName"].toString()));
         // 借用数量为位置（以借用位置维度显示）
-        // 位置格式A-01-01，空值显示--，同一工具可多位置借用（每条记录对应一个位置）
+        // 位置格式01-01，空值显示--，同一工具可多位置借用（每条记录对应一个位置）
         QString posDisplay = r["position"].toString();
         auto* posItem = new QTableWidgetItem(posDisplay.isEmpty() ? QStringLiteral("--") : posDisplay);
         posItem->setTextAlignment(Qt::AlignCenter);

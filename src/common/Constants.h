@@ -35,7 +35,7 @@ const QString ROLE_USER    = "user";     // 普通用户：登录后进功能选
 
 // ── 用户状态（与 sys_user.status 取值一致，新增状态在此登记） ──
 const QString USER_ACTIVE   = "active";
-const QString USER_DISABLED = "disabled";  // 禁用（UserManagementPage启用/禁用切换写入值）
+const QString USER_DISABLED = "disabled";  // 禁用（批量导入可选状态；登录链路拒绝该状态）
 const QString USER_DELETED  = "deleted";
 
 // ── 新用户初始密码（批量导入/新建用户统一来源，修改此处即可全局生效）──
@@ -107,10 +107,11 @@ const QString ALERT_TYPE_LOGIN_FAIL = "login_fail";  // 登录失败（密码连
 const QString ALERT_TYPE_HW_FAULT   = "hw_fault";    // 系统硬件故障（边缘机摄像头状态变化等设备类告警复用此激活类型）
 const QString ALERT_TYPE_HW_COMM    = "hw_comm";     // 硬件通讯故障（与边缘计算机链路离线等通信类告警复用此激活类型）
 const QString ALERT_TYPE_RECOG_FAULT = "recog_fault"; // 识别故障（边缘机识别结果异常：货位反馈不全等）
+const QString ALERT_TYPE_OVERDUE = "overdue";        // 逾期未还（用户归还逾期时写操作告警，字典 type_id=1）
 
 // ── 告警大类（告警日志页两个入口共用同一页面，按类型编码集合区分显示范围）──
-// 系统告警：设备与系统状态类；操作告警：用户操作行为类（错放/未授权/登录失败等）。
-// 逾期未还(overdue)本期不展示，不入任何一类（数据库中该类型已停用）。
+// 系统告警：设备与系统状态类；操作告警：用户操作行为类（错放/未授权/登录失败/逾期未还等）。
+// 逾期未还(overdue)纳入操作告警类别。
 // 类型编码须与 sys_alert_type.type_code 一致：货架错放库中编码为 rack_mismatch。
 const QStringList ALERT_SYSTEM_TYPES = {
     "missing", "offline", "low_stock", "system", "power",
@@ -119,7 +120,7 @@ const QStringList ALERT_SYSTEM_TYPES = {
     ALERT_TYPE_RECOG_FAULT
 };
 const QStringList ALERT_OPERATION_TYPES = {
-    ALERT_TYPE_LOGIN_FAIL, "unauthorized", "mismatch", "rack_mismatch"
+    ALERT_TYPE_LOGIN_FAIL, "unauthorized", "mismatch", "rack_mismatch", ALERT_TYPE_OVERDUE
 };
 
 /// 告警级别显示值→库值 单一映射（页面与数据层共用这一份）
@@ -197,13 +198,7 @@ const int     NET_SPEED_MODE    = 0;  // 0=1000M自适应
 const int     NET_NETWORK_MODE  = 0;  // 0=单机运行
 
 // ── 告警配置默认值 ──
-const int  ALERT_BUZZER_VOL       = 85;
-const bool ALERT_LED_ENABLED      = true;
-const int  ALERT_OVERDUE_HOURS    = 24;
-const int  ALERT_DOOR_TIMEOUT     = 30;
-const bool ALERT_VISION_ENABLED   = true;  // 视觉识别异常告警
-const int  ALERT_POWER_ALARM_MODE = 0;
-const bool ALERT_AUTO_CONFIRM     = true;
+const int  ALERT_OVERDUE_HOURS    = 24;  // 无预计归还时间时的超期兜底阈值
 
 // ── 借还配置默认值 ──
 const int  BORROW_MAX_COUNT        = 5;
@@ -218,12 +213,16 @@ const int  BORROW_FACE_SENSITIVITY = 0;
 const int FACE_VERIFY_TIMEOUT_MS     = 30 * 1000;
 const int FACE_RETRY_DELAY_MS        = 500;    // 人脸识别重试延迟
 
+// ── 空闲自动退出配置（分钟，系统设置页可调） ──
+const int IDLE_LOGOUT_MINUTES     = 5;   // 默认无操作 5 分钟退出
+const int IDLE_LOGOUT_MIN_MINUTES = 1;
+const int IDLE_LOGOUT_MAX_MINUTES = 60;
+
 // ── UI延迟配置 ──
 const int UI_LOGIN_FAIL_KEYBOARD_DELAY_MS = 500; // 登录失败后重弹密码键盘延迟
 const int UI_LOCK_COUNTDOWN_MS      = 1000;  // 密码锁定倒计时刷新间隔
 const bool    BACKUP_AUTO_ENABLED = true;
 const int     BACKUP_PERIOD       = 0;   // 0=每日
-const int     BACKUP_CACHE_HOURS  = 4;
 const QString BACKUP_PATH         = "/mnt/backup";  // 非 Linux 分支的备份默认路径
 
 /**

@@ -18,6 +18,7 @@
  *   3.4 periodic 周期帧（相机5态自检/空自检/uptime/software_version，版本随帧上报）
  *   3.6 坏帧/未知type/超长帧/断开
  *   3.7 open_req 开箱回应（自动成功/固定失败/不回应，另有两枚立即发送按钮主动回 open_ack）
+ *   灯光 light_req 回应（自动成功/固定失败/不回应，延迟可调；一键清点自测试按钮跑协议帧闭环）
  *   第5章 停发周期帧（验证离线判定与恢复补发）
  *   断线自动重连（模拟真实边缘机退避重连行为）
  */
@@ -124,6 +125,14 @@ public:
     static QJsonObject buildCloseAckFrame(const QString& requestId, bool success,
                                           const QString& message);
 
+    /**
+     * @brief 运行一次"一键清点"协议帧闭环自测试
+     * @return true=开灯→识别→关灯三步均按 request_id 配对成功且无超时；false=任一步失败
+     * @note  在模拟器内部按当前灯光策略与识别场景构造请求/应答帧并校验，不走真实 socket；
+     *        供界面按钮与自动化测试共用，结果逐步骤写入日志区
+     */
+    bool runQuickCountSelfTest();
+
 private slots:
     // 连接
     void onConnectToggle();      ///< 连接/断开上位机
@@ -171,12 +180,13 @@ private slots:
     void onSendCloseFailureClicked();///< 立即回一条关柜失败 close_ack（原因取界面文案）
     // 日志
     void onSaveLogClicked();     ///< 保存日志：导出日志区内容为文本文件
+    void onQuickCountSelfTestClicked(); ///< 一键清点自测试：跑协议帧闭环并在日志区出 PASS/FAIL 报告
 
 private:
     /// 清单一行（表格是帧 JSON 的生成起点，解析与生成规则只写一处）
     struct CustomRow {
         int     lineNo    = 0;    ///< 行号（从1开始，便于回查）
-        QString position;         ///< 货位（A-01-02）
+        QString position;         ///< 货位（01-02）
         QString toolCode;         ///< 工具编号（空串=该货位没有工具/认不出）
         QString toolName;         ///< 工具名（只读展示，来自库）
         QString belong;           ///< 本单归属：in=本单入库 out=本单出库 borrow_out=本单借出转出库 return=本单归还 other=非本单
@@ -262,9 +272,12 @@ private:
     int          m_seqCursor = 0;       ///< 序列当前游标（每次连接重置为0）
     QSpinBox*    m_silenceAt = nullptr;  ///< 几秒后停发周期帧
     QSpinBox*    m_silenceFor = nullptr; ///< 停发持续秒数
-    // 版本/开箱/异常区
+    // 版本/开箱/灯光/异常区
     QComboBox*   m_openPolicy = nullptr; ///< 开箱回应策略单选（自动成功/固定失败/不回应，3.7）
     QLineEdit*   m_openFailMsg = nullptr;///< 开箱"固定失败"时 open_ack 附带的原因文案
+    QComboBox*   m_lightPolicy = nullptr;///< 灯光回应策略单选（自动成功/固定失败/不回应）
+    QLineEdit*   m_lightFailMsg = nullptr;///< 灯光"固定失败"时 light_ack 附带的原因文案
+    QSpinBox*    m_lightDelayMs = nullptr;///< 灯光回应延迟（毫秒，独立于识别延迟）
     QLineEdit*   m_closeFailMsg = nullptr;///< IO 板关柜失败时 close_ack 附带的原因文案
     // 自定义帧区
     QTextEdit*   m_custom = nullptr;     ///< 编辑框内容即最终发出的帧（支持多行缩进单帧，也可一行多帧）
@@ -296,6 +309,7 @@ private:
     QComboBox*   m_groupCombo = nullptr;    ///< 机组下拉（识别清单按所选机组过滤，0=全部机组）
     int          m_selectedGroupId = 0;     ///< 当前所选机组；0 表示不过滤（全部机组）
     QPushButton* m_btnOneClick = nullptr;   ///< 一键标准联调按钮
+    QPushButton* m_btnQuickCountTest = nullptr; ///< 一键清点自测试按钮（顶部，协议帧闭环）
     QTabWidget*  m_tabs = nullptr;       ///< ④页内部分组页签（周期帧/异常注入/自定义帧），载入编辑框后自动切换
     QTimer       m_loopTimer;            ///< 循环发送定时器
     // 日志

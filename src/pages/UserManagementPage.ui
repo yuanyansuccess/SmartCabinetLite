@@ -2,7 +2,7 @@
 <ui version="4.0">
  <class>UserManagementPage</class>
  <widget class="QWidget" name="UserManagementPage">
-  <layout class="QVBoxLayout" name="mainLayout" stretch="0,0,1">
+  <layout class="QVBoxLayout" name="mainLayout" stretch="0,1">
    <property name="spacing"><number>16</number></property>
    <property name="leftMargin"><number>24</number></property>
    <property name="topMargin"><number>24</number></property>
@@ -25,55 +25,10 @@
       <spacer name="toolbarSpacer"><property name="orientation"><enum>Qt::Horizontal</enum></property>
        <property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property></spacer>
      </item>
-    </layout>
-   </item>
-   <item>
-    <layout class="QHBoxLayout" name="searchRow">
-     <property name="spacing"><number>12</number></property>
-     <item>
-      <widget class="SearchBar" name="searchBar">
-         <property name="minimumSize"><size><width>320</width><height>48</height></size></property>
-         <property name="maximumSize"><size><width>320</width><height>48</height></size></property>
-        </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="searchBtn">
-       <property name="minimumSize"><size><width>96</width><height>48</height></size></property>
-       <property name="maximumSize"><size><width>96</width><height>48</height></size></property>
-       <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
-       <property name="styleSheet"><string notr="true">QPushButton{background:#4da3ff;color:#fff;border:none;border-radius:12px;
-padding:0 24px;font-size:16px;font-weight:700;}
-QPushButton:hover{background:#3d8ae0;}
-QPushButton:pressed{}</string></property>
-       <property name="text"><string>查询</string></property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QWidget" name="roleFilterSlot">
-       <layout class="QHBoxLayout" name="roleFilterSlotLayout">
-        <property name="leftMargin"><number>0</number></property>
-        <property name="topMargin"><number>0</number></property>
-        <property name="rightMargin"><number>0</number></property>
-        <property name="bottomMargin"><number>0</number></property>
-       </layout>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="resetBtn">
-       <property name="minimumSize"><size><width>0</width><height>48</height></size></property>
-       <property name="maximumSize"><size><width>16777215</width><height>48</height></size></property>
-       <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
-       <property name="styleSheet"><string notr="true">QPushButton{background:#fff;color:#4da3ff;border:2px solid #4da3ff;border-radius:12px;
-padding:0 24px;font-size:16px;font-weight:700;}
-QPushButton:hover{background:#f0f7ff;}
-QPushButton:pressed{}</string></property>
-       <property name="text"><string>重置</string></property>
-      </widget>
-     </item>
      <item>
       <widget class="QPushButton" name="addBtn">
-       <property name="minimumSize"><size><width>0</width><height>48</height></size></property>
-       <property name="maximumSize"><size><width>16777215</width><height>48</height></size></property>
+       <property name="minimumSize"><size><width>0</width><height>40</height></size></property>
+       <property name="maximumSize"><size><width>16777215</width><height>40</height></size></property>
        <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
        <property name="styleSheet"><string notr="true">QPushButton{background:#4da3ff;color:#fff;border:none;border-radius:12px;
 padding:0 24px;font-size:16px;font-weight:700;}
@@ -81,10 +36,6 @@ QPushButton:hover{background:#3d8ae0;}
 QPushButton:pressed{}</string></property>
        <property name="text"><string>＋ 新增人员</string></property>
       </widget>
-     </item>
-     <item>
-      <spacer name="searchRowSpacer"><property name="orientation"><enum>Qt::Horizontal</enum></property>
-       <property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property></spacer>
      </item>
     </layout>
    </item>
@@ -133,11 +84,6 @@ QPushButton:pressed{}</string></property>
    <class>PaginationBar</class>
    <extends>QWidget</extends>
    <header>components/PaginationBar.h</header>
-  </customwidget>
-  <customwidget>
-   <class>SearchBar</class>
-   <extends>QFrame</extends>
-   <header>components/SearchBar.h</header>
   </customwidget>
   </customwidgets>
  <resources/>

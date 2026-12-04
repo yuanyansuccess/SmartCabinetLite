@@ -9,12 +9,12 @@
 #include "LoginPage.h"
 #include "components/FaceCameraWidget.h"
 #include "components/NumKeypad.h"
+#include "components/DelayedComboBox.h"
 #include "utils/StyleHelper.h"
 #include "services/AuthService.h"
 #include "services/FaceRecognitionService.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
-#include <QComboBox>
 #include <QStackedWidget>
 #include <QSpacerItem>
 #include <QDialog>
@@ -693,7 +693,7 @@ void LoginPage::buildErrorTip(QVBoxLayout* pfLayout) {
 }
 
 /**
- * @brief 构建姓名下拉框：标签+圆角下拉框，数据由 loadUserCombo 填充
+ * @brief 构建姓名下拉框：标签+圆角下拉框，展开后点选用户
  * @param pfLayout 父布局，下拉框整体追加到此处
  */
 void LoginPage::buildUserCombo(QVBoxLayout* pfLayout) {
@@ -701,16 +701,24 @@ void LoginPage::buildUserCombo(QVBoxLayout* pfLayout) {
     label->setStyleSheet(QString("" + StyleHelper::fontSize(StyleHelper::Token::FontBody) + "; font-weight:600; color:#555555; background:transparent; margin-bottom:6px;"));
     pfLayout->addWidget(label);
 
-    m_userCombo = new QComboBox();
-    m_userCombo->setObjectName("userCombo");  // UIA 自动化定位标识
+    m_userCombo = new DelayedComboBox();
+    m_userCombo->setObjectName(QStringLiteral("userCombo"));  // UIA 自动化定位标识
     m_userCombo->setMinimumHeight(StyleHelper::Token::ControlHeightTouch);
-    m_userCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    m_userCombo->setStyleSheet(QString(
-        "QComboBox{border:2px solid #e0e0e0;border-radius:12px;padding:0 16px;"
-        "" + StyleHelper::fontSize(StyleHelper::Token::FontInput) + ";color:#1a1a2e;background:#fff;}"
-        "QComboBox:hover{border-color:#4da3ff;}"
+    m_userCombo->setCursor(Qt::PointingHandCursor);
+    m_userCombo->setStyleSheet(
+        "QComboBox{border:2px solid " + StyleHelper::borderColor() +
+        ";border-radius:12px;padding:0 16px;" + StyleHelper::fontSize(StyleHelper::Token::FontInput) +
+        "color:" + StyleHelper::textColor() +
+        ";background:" + StyleHelper::whiteColor() +
+        ";min-height:" + QString::number(StyleHelper::Token::ControlHeightTouch) +
+        "px;}"
+        "QComboBox:hover{border-color:" + StyleHelper::primaryColor() + ";}"
         "QComboBox::drop-down{border:none;width:36px;}"
-        "QComboBox QAbstractItemView{" + StyleHelper::fontSize(StyleHelper::Token::FontInput) + ";color:#1a1a2e;}"));
+        "QComboBox QAbstractItemView{border:2px solid " + StyleHelper::borderColor() +
+        ";border-radius:12px;background:" + StyleHelper::whiteColor() +
+        ";" + StyleHelper::fontSize(StyleHelper::Token::FontInput) +
+        "color:" + StyleHelper::textColor() +
+        ";min-height:" + QString::number(StyleHelper::Token::ControlHeightTouch) + "px;}");
     loadUserCombo();
     pfLayout->addWidget(m_userCombo);
 }
@@ -796,7 +804,7 @@ void LoginPage::buildLoginActions(QVBoxLayout* pfLayout) {
     connect(m_forgotPwdBtn, &QPushButton::clicked, this, &LoginPage::onForgotPassword);
     pwdLinks->addWidget(m_forgotPwdBtn);
 
-    m_changePwdBtn = new QPushButton(QStringLiteral("修改密码？"));
+    m_changePwdBtn = new QPushButton(QStringLiteral("修改密码"));
     m_changePwdBtn->setCursor(Qt::PointingHandCursor);
     m_changePwdBtn->setMinimumHeight(StyleHelper::Token::ControlHeightTouch);
     m_changePwdBtn->setStyleSheet(

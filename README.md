@@ -129,8 +129,7 @@ SmartCabinetLite/
 | 用户管理 | UserManagementPage | 用户CRUD+批量导入+人脸录入 |
 | 批量导入 | BatchImportDialog | Excel 批量导入用户 |
 | 台账统计 | LedgerStatsPage | 分类/日期多维度统计 |
-| 告警日志 | AlertLogsPage | 告警列表+筛选+处理闭环 |
-| 系统设置 | SystemSettingsPage | 系统参数（网络/告警/借还/备份+系统信息） |
+| 系统设置 | SystemSettingsPage | 系统参数（告警/借还/备份） |
 | 系统维护 | SystemMaintenancePage | 工具维护/对照关系/位置映射维护 |
 | 主窗口 | MainWindow | 登录态+导航+页面切换 |
 
@@ -168,7 +167,7 @@ SmartCabinetLite/
 | 要改什么 | 动哪个文件 |
 |----------|------------|
 | 登录页 UI 骨架 / 人脸回调 / 账号密码 | `LoginPage.cpp` / `LoginPageUI.cpp` / `LoginPageFace.cpp` |
-| 系统设置：网络 / 亮度 / 系统信息 / 备份 / 面板骨架 | `SystemSettingsPageNetwork.cpp` / `...Display.cpp` / `...SystemInfo.cpp` / `...Backup.cpp` / `...Panels.cpp` |
+| 系统设置：亮度 / 备份 / 面板骨架 | `SystemSettingsPageDisplay.cpp` / `...Backup.cpp` / `...Panels.cpp` |
 | 用户管理：增删改对话框 / 人脸录入 | `UserManagementPageUserDialog.cpp` / `...FaceEnroll.cpp` |
 | 工具管理：详情 / 文档 / 表单 | `ToolManagementPageDetail.cpp` / `...Document.cpp` / `...ToolForm.cpp` |
 | 借还：借用流程 / 入库对话框 / 出库对话框 | `ToolBorrowPageFlow.cpp` / `ToolCheckinPageDialog.cpp` / `ToolCheckoutPageDialog.cpp` |

@@ -26,7 +26,7 @@ SettingService::SettingService(QObject* parent) : QObject(parent) {}
  */
 QJsonObject SettingService::getAllAlerts(int page, int pageSize, const QString& type,
                                            const QString& level, const QString& keyword) {
-    // AlertLogsPage数据源：SQL 由 AlertDAO::findAllPaged 实现（含JOIN与筛选），
+    // 告警列表数据源：SQL 由 AlertDAO::findAllPaged 实现（含JOIN与筛选），
     // level 由 DAO 内经 SC::alertLevelCodeFromText 统一做显示值→库值映射
     AlertDAO alertDao;
     return alertDao.findAllPaged(type, level, keyword, page, pageSize);
@@ -40,4 +40,13 @@ QJsonObject SettingService::getLedgerStats() {
     // SQL 由 RecordDAO::getLedgerStats 实现（含分类维度统计）
     RecordDAO dao;
     return dao.getLedgerStats();
+}
+
+/**
+ * @brief 获取业务复核视图全量数据，供导入导出页生成CSV
+ * @return 记录数组，字段与 v_operation_review 一致；无数据或失败时返回空数组
+ */
+QJsonArray SettingService::getOperationReviewData() {
+    RecordDAO dao;
+    return dao.findOperationReviewAll();
 }

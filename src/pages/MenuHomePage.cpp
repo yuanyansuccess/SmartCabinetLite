@@ -3,7 +3,7 @@
  * @brief 功能导航主页实现 - 欢迎语+大按钮卡片网格
  * @author 袁燕
  * @说明 触屏标准：卡片尺寸按页面可用宽自适应（保持200:150比例、约束[120,200]），字号20px；
- *   一行固定5张卡片；卡片样式与管理页统计卡片同语言（白底圆角+主色hover），
+ *   一行最多3张卡片、末行不足时居中排列；卡片样式与管理页统计卡片同语言（白底圆角+主色hover），
  *   保证管理员/普通用户风格统一。
  */
 #include "MenuHomePage.h"
@@ -17,6 +17,11 @@
 
 #include "utils/StyleHelper.h"
 #include "utils/LayoutHelper.h"
+
+namespace {
+constexpr int kCardsPerRow = 3;  // 每行最多卡片数
+constexpr int kGridSpanPerCard = 2;  // 每张卡片跨越的网格列数，末行据此居中
+}
 
 /**
  * @brief 构造函数，初始化 MenuHomePage 对象并连接信号槽
@@ -37,17 +42,6 @@ void MenuHomePage::buildBaseUI()
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
 
-    // 顶部常驻统计条：工具总数/借出/在库，正常借还/出入库/盘点后由 MainWindow 刷新
-    m_statsLabel = new QLabel(QStringLiteral(""));
-    m_statsLabel->setAlignment(Qt::AlignCenter);
-    m_statsLabel->setStyleSheet(QString(
-        "background:%1; color:%2; border-radius:12px; padding:12px 24px; margin:0 80px;")
-        .arg(StyleHelper::cardLightBg(), StyleHelper::textSecondary()));
-    m_statsLabel->setFixedHeight(56);
-    lay->addWidget(m_statsLabel);
-
-    lay->addSpacing(16);
-
     // 欢迎语（用户姓名运行时填充）
     m_welcomeLabel = new QLabel(QStringLiteral("您好"));
     m_welcomeLabel->setAlignment(Qt::AlignCenter);
@@ -67,7 +61,7 @@ void MenuHomePage::buildBaseUI()
     lay->addSpacing(32);
 
     // 卡片网格容器：不参与垂直stretch分配（保持卡片自然高度不被压缩），
-    // 两侧stretch包裹使卡片数量少于5张时整组水平居中
+    // 两侧stretch包裹使卡片整组水平居中
     m_cardArea = new QWidget();
     m_cardArea->setStyleSheet("background:transparent;");
     auto* cardWrap = new QHBoxLayout(m_cardArea);
@@ -96,17 +90,6 @@ void MenuHomePage::setUserName(const QString& name)
 }
 
 /**
- * @brief 设置页面顶部常驻统计条文字
- * @param text 统计文字（如"共 N 个工具，已借出 X，在库 Y"），为空则隐藏统计条
- */
-void MenuHomePage::setStatsText(const QString& text)
-{
-    if (!m_statsLabel) return;
-    m_statsLabel->setText(text);
-    m_statsLabel->setVisible(!text.isEmpty());
-}
-
-/**
  * @brief 暂存卡片数据并重建网格
  * @param cards 卡片数据列表（由 MainWindow 按登录角色组装）
  */
@@ -117,14 +100,13 @@ void MenuHomePage::setCards(const QList<MenuCard>& cards)
 }
 
 /**
- * @brief 按 m_cards 数据重建卡片按钮网格：5列布局，超出一行自动换行
+ * @brief 按 m_cards 数据重建卡片按钮网格：每行最多3张，末行不足时居中排列
  */
 void MenuHomePage::rebuildCards()
 {
     // 清空旧卡片
     LayoutHelper::clearItemsAndDeleteWidgets(m_cardGrid);
 
-    const int columns = 5;
     const QSize cs = computeCardSize();
     m_cardSize = cs;
     for (int i = 0; i < m_cards.size(); ++i) {
@@ -139,21 +121,26 @@ void MenuHomePage::rebuildCards()
         connect(btn, &QPushButton::clicked, this, [this, key = card.key] {
             emit cardClicked(key);
         });
-        m_cardGrid->addWidget(btn, i / columns, i % columns);
+        const int row = i / kCardsPerRow;
+        const int inRow = i % kCardsPerRow;
+        const int rowCount = qMin(kCardsPerRow, m_cards.size() - row * kCardsPerRow);
+        // 末行按实际卡片数偏移起始列，使不足一行时整排居中
+        const int column = (kCardsPerRow - rowCount) * kGridSpanPerCard / 2
+                         + inRow * kGridSpanPerCard;
+        m_cardGrid->addWidget(btn, row, column, 1, kGridSpanPerCard, Qt::AlignCenter);
     }
 }
 
 /**
- * @brief 按页面可用宽计算单张卡片尺寸（5列，宽高比200:150）
+ * @brief 按页面可用宽计算单张卡片尺寸（每行最多3张，宽高比200:150）
  * @return 计算得到的卡片尺寸
  */
 QSize MenuHomePage::computeCardSize() const
 {
-    constexpr int columns = 5;
     constexpr int sideMargin = 40;
     constexpr int spacing = 20;
-    const int available = qMax(0, this->width() - sideMargin * 2 - spacing * (columns - 1));
-    const int w = qBound(120, available / columns, 200);
+    const int available = qMax(0, this->width() - sideMargin * 2 - spacing * (kCardsPerRow - 1));
+    const int w = qBound(120, available / kCardsPerRow, 200);
     const int h = qRound(w * 150.0 / 200.0);
     return QSize(w, h);
 }

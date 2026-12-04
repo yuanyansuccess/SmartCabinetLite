@@ -76,6 +76,7 @@ void AppConfig::createDefaultIni(const QString& path) {
     QString content;
     content += "[System]\n";
     content += "version=" + SC::APP_VERSION + "\n";
+    content += "idle_logout_minutes=" + QString::number(SC::IDLE_LOGOUT_MINUTES) + "\n";
     content += "\n";
     content += "[Database]\n";
     content += "host=" + SC::DB_HOST + "\n";
@@ -88,23 +89,8 @@ void AppConfig::createDefaultIni(const QString& path) {
     content += "group_id=1\n";
     content += "group_name=发动机维护机组\n";
     content += "\n";
-    content += "[Network]\n";
-    content += "ip=" + SC::NET_IP + "\n";
-    content += "mask=" + SC::NET_MASK + "\n";
-    content += "gateway=" + SC::NET_GATEWAY + "\n";
-    content += "dns=" + SC::NET_DNS + "\n";
-    content += "server=" + SC::NET_SERVER + "\n";
-    content += "speed_mode=" + QString::number(SC::NET_SPEED_MODE) + "\n";
-    content += "network_mode=" + QString::number(SC::NET_NETWORK_MODE) + "\n";
-    content += "\n";
     content += "[Alert]\n";
-    content += "buzzer_vol=" + QString::number(SC::ALERT_BUZZER_VOL) + "\n";
-    content += "led_enabled=" + QString(SC::ALERT_LED_ENABLED ? "true" : "false") + "\n";
     content += "overdue_hours=" + QString::number(SC::ALERT_OVERDUE_HOURS) + "\n";
-    content += "door_timeout=" + QString::number(SC::ALERT_DOOR_TIMEOUT) + "\n";
-    content += "vision_enabled=" + QString(SC::ALERT_VISION_ENABLED ? "true" : "false") + "\n";
-    content += "power_alarm_mode=" + QString::number(SC::ALERT_POWER_ALARM_MODE) + "\n";
-    content += "auto_confirm=" + QString(SC::ALERT_AUTO_CONFIRM ? "true" : "false") + "\n";
     content += "\n";
     content += "[Borrow]\n";
     content += "max_count=" + QString::number(SC::BORROW_MAX_COUNT) + "\n";
@@ -117,7 +103,6 @@ void AppConfig::createDefaultIni(const QString& path) {
     content += "[Backup]\n";
     content += "auto_enabled=" + QString(SC::BACKUP_AUTO_ENABLED ? "true" : "false") + "\n";
     content += "period=" + QString::number(SC::BACKUP_PERIOD) + "\n";
-    content += "cache_hours=" + QString::number(SC::BACKUP_CACHE_HOURS) + "\n";
     content += "path=" + SC::defaultBackupPath() + "\n";
     content += "last_backup_date=\n";  // 上次成功备份日期，空=从未备份（自动备份按周期去重用）
 
@@ -171,6 +156,30 @@ QString AppConfig::appVersion() const {
     return m_settings->value("System/version", SC::APP_VERSION).toString();
 }
 
+/**
+ * @brief 读取无操作自动退出时长
+ * @return 分钟数；配置缺失或超出 1~60 时返回默认时长
+ */
+int AppConfig::idleLogoutMinutes() const {
+    QMutexLocker l(&m_mutex);
+    const int minutes = m_settings->value("System/idle_logout_minutes", SC::IDLE_LOGOUT_MINUTES).toInt();
+    if (minutes < SC::IDLE_LOGOUT_MIN_MINUTES || minutes > SC::IDLE_LOGOUT_MAX_MINUTES) {
+        return SC::IDLE_LOGOUT_MINUTES;
+    }
+    return minutes;
+}
+
+/**
+ * @brief 写入无操作自动退出时长
+ * @param v 分钟数；超出 1~60 时写入默认时长
+ */
+void AppConfig::setIdleLogoutMinutes(int v) {
+    QMutexLocker l(&m_mutex);
+    const int minutes = (v >= SC::IDLE_LOGOUT_MIN_MINUTES && v <= SC::IDLE_LOGOUT_MAX_MINUTES)
+                        ? v : SC::IDLE_LOGOUT_MINUTES;
+    m_settings->setValue("System/idle_logout_minutes", minutes);
+}
+
 
 
 /**
@@ -197,96 +206,14 @@ int AppConfig::localMachineGroupId() const {
  */
 
 // ═══════════════════════════════════════════════
-// 网络配置
-// ═══════════════════════════════════════════════
-QString AppConfig::netIp() const       { QMutexLocker l(&m_mutex); return m_settings->value("Network/ip",       SC::NET_IP).toString(); }
-/**
-         * @brief 写入本机 IP
-         * @param v IP 地址
-         */
-void AppConfig::setNetIp(const QString& v)       { QMutexLocker l(&m_mutex); m_settings->setValue("Network/ip", v); }
-QString AppConfig::netMask() const     { QMutexLocker l(&m_mutex); return m_settings->value("Network/mask",     SC::NET_MASK).toString(); }
-/**
-         * @brief 写入子网掩码
-         * @param v 子网掩码
-         */
-void AppConfig::setNetMask(const QString& v)     { QMutexLocker l(&m_mutex); m_settings->setValue("Network/mask", v); }
-QString AppConfig::netGateway() const  { QMutexLocker l(&m_mutex); return m_settings->value("Network/gateway",  SC::NET_GATEWAY).toString(); }
-/**
-         * @brief 写入默认网关
-         * @param v 网关地址
-         */
-void AppConfig::setNetGateway(const QString& v)  { QMutexLocker l(&m_mutex); m_settings->setValue("Network/gateway", v); }
-QString AppConfig::netDns() const     { QMutexLocker l(&m_mutex); return m_settings->value("Network/dns",      SC::NET_DNS).toString(); }
-/**
-         * @brief 写入 DNS 服务器
-         * @param v DNS 地址
-         */
-void AppConfig::setNetDns(const QString& v)      { QMutexLocker l(&m_mutex); m_settings->setValue("Network/dns", v); }
-QString AppConfig::netServer() const  { QMutexLocker l(&m_mutex); return m_settings->value("Network/server",   SC::NET_SERVER).toString(); }
-/**
-         * @brief 写入服务端地址
-         * @param v 服务端地址
-         */
-void AppConfig::setNetServer(const QString& v)   { QMutexLocker l(&m_mutex); m_settings->setValue("Network/server", v); }
-int AppConfig::netSpeedMode() const   { QMutexLocker l(&m_mutex); return m_settings->value("Network/speed_mode",   SC::NET_SPEED_MODE).toInt(); }
-/**
-         * @brief 写入网速模式
-         * @param v 0=自适应，1=百兆
-         */
-void AppConfig::setNetSpeedMode(int v)          { QMutexLocker l(&m_mutex); m_settings->setValue("Network/speed_mode", v); }
-int AppConfig::netNetworkMode() const { QMutexLocker l(&m_mutex); return m_settings->value("Network/network_mode", SC::NET_NETWORK_MODE).toInt(); }
-/**
-         * @brief 写入运行模式
-         * @param v 0=单机运行，1=联网运行
-         */
-void AppConfig::setNetNetworkMode(int v)        { QMutexLocker l(&m_mutex); m_settings->setValue("Network/network_mode", v); }
-
-// ═══════════════════════════════════════════════
 // 告警配置
 // ═══════════════════════════════════════════════
-int AppConfig::alertBuzzerVol() const   { QMutexLocker l(&m_mutex); return m_settings->value("Alert/buzzer_vol",       SC::ALERT_BUZZER_VOL).toInt(); }
-/**
- * @brief 设置告警蜂鸣器音量
- * @param v 音量值，范围 0~100
- */
-void AppConfig::setAlertBuzzerVol(int v)          { QMutexLocker l(&m_mutex); m_settings->setValue("Alert/buzzer_vol", v); }
-bool AppConfig::alertLedEnabled() const { QMutexLocker l(&m_mutex); return m_settings->value("Alert/led_enabled",      SC::ALERT_LED_ENABLED).toBool(); }
-/**
- * @brief 设置告警指示灯开关
- * @param v true 开启告警指示灯，false 关闭
- */
-void AppConfig::setAlertLedEnabled(bool v)        { QMutexLocker l(&m_mutex); m_settings->setValue("Alert/led_enabled", v); }
 int AppConfig::alertOverdueHours() const { QMutexLocker l(&m_mutex); return m_settings->value("Alert/overdue_hours",     SC::ALERT_OVERDUE_HOURS).toInt(); }
 /**
  * @brief 设置逾期告警阈值（小时）
  * @param v 逾期阈值，单位小时
  */
 void AppConfig::setAlertOverdueHours(int v)       { QMutexLocker l(&m_mutex); m_settings->setValue("Alert/overdue_hours", v); }
-int AppConfig::alertDoorTimeout() const  { QMutexLocker l(&m_mutex); return m_settings->value("Alert/door_timeout",      SC::ALERT_DOOR_TIMEOUT).toInt(); }
-/**
-         * @brief 写入柜门超时阈值
-         * @param v 超时秒数
-         */
-void AppConfig::setAlertDoorTimeout(int v)        { QMutexLocker l(&m_mutex); m_settings->setValue("Alert/door_timeout", v); }
-bool AppConfig::alertVisionEnabled() const { QMutexLocker l(&m_mutex); return m_settings->value("Alert/vision_enabled",      SC::ALERT_VISION_ENABLED).toBool(); }
-/**
- * @brief 设置视觉异常告警开关
- * @param v true 开启视觉异常告警，false 关闭
- */
-void AppConfig::setAlertVisionEnabled(bool v)       { QMutexLocker l(&m_mutex); m_settings->setValue("Alert/vision_enabled", v); }
-int AppConfig::alertPowerAlarmMode() const{ QMutexLocker l(&m_mutex); return m_settings->value("Alert/power_alarm_mode",  SC::ALERT_POWER_ALARM_MODE).toInt(); }
-/**
- * @brief 设置告警电源告警模式
- * @param v 电源告警模式编码，具体取值见 SC::ALERT_POWER_ALARM_MODE 常量
- */
-void AppConfig::setAlertPowerAlarmMode(int v)     { QMutexLocker l(&m_mutex); m_settings->setValue("Alert/power_alarm_mode", v); }
-bool AppConfig::alertAutoConfirm() const { QMutexLocker l(&m_mutex); return m_settings->value("Alert/auto_confirm",      SC::ALERT_AUTO_CONFIRM).toBool(); }
-/**
- * @brief 设置告警自动确认
- * @param v true 告警自动确认，false 需人工确认
- */
-void AppConfig::setAlertAutoConfirm(bool v)       { QMutexLocker l(&m_mutex); m_settings->setValue("Alert/auto_confirm", v); }
 
 // ═══════════════════════════════════════════════
 // 借还配置
@@ -331,12 +258,6 @@ int AppConfig::backupPeriod() const        { QMutexLocker l(&m_mutex); return m_
  * @param v 自动备份周期值（单位以备份策略为准）
  */
 void AppConfig::setBackupPeriod(int v)             { QMutexLocker l(&m_mutex); m_settings->setValue("Backup/period", v); }
-int AppConfig::backupCacheHours() const    { QMutexLocker l(&m_mutex); return m_settings->value("Backup/cache_hours",  SC::BACKUP_CACHE_HOURS).toInt(); }
-/**
- * @brief 设置备份缓存时长（小时）
- * @param v 备份缓存时长，单位小时
- */
-void AppConfig::setBackupCacheHours(int v)         { QMutexLocker l(&m_mutex); m_settings->setValue("Backup/cache_hours", v); }
 QString AppConfig::backupPath() const      { QMutexLocker l(&m_mutex); return m_settings->value("Backup/path",         SC::defaultBackupPath()).toString(); }
 
 /**

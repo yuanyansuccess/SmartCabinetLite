@@ -1,6 +1,6 @@
 /**
  * @file TopBar.cpp
- * @brief 顶部栏实现：品牌标识、系统标题、时钟、用户信息、退出按钮与电量状态
+ * @brief 顶部栏实现：品牌标识、系统标题、版本号、工具统计与清点/详情入口、时钟、用户信息与电量状态
  * @author 袁燕
  */
 #include "TopBar.h"
@@ -9,6 +9,7 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QFont>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QDateTime>
 #include <QPixmap>
@@ -56,7 +57,7 @@ void TopBar::setupUI() {
     QHBoxLayout* leftLayout = new QHBoxLayout();
     leftLayout->setSpacing(10);
 
-    // Logo图标 替换为成飞电子公司Logo
+    // 成飞电子公司Logo图标
     QLabel* logoIcon = new QLabel();
     logoIcon->setFixedSize(48, 48);
     logoIcon->setAlignment(Qt::AlignCenter);
@@ -80,16 +81,67 @@ void TopBar::setupUI() {
     // 品牌标题
     QLabel* brandTitle = new QLabel(QStringLiteral("智能工具柜管理系统"));
     brandTitle->setStyleSheet(
-        "color:#1a1a2e; " + StyleHelper::fontSize(StyleHelper::Token::FontHeading) + " font-weight:bold; "
+        "color:#1a1a2e; " + StyleHelper::fontSize(StyleHelper::Token::FontInput) + " font-weight:bold; "
         "letter-spacing:0px; background:transparent;");
     leftLayout->addWidget(brandTitle);
 
-    // 面包屑
-    m_pageTitle = new QLabel();
-    m_pageTitle->setStyleSheet(
-        "color:#99a0aa; " + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " background:transparent; "
-        "margin-left:4px;");
-    leftLayout->addWidget(m_pageTitle);
+    // 软件版本号：紧邻系统标题右侧，竖线分隔
+    m_versionLabel = new QLabel();
+    m_versionLabel->setStyleSheet(
+        "color:#b0b8c1; font-size:11px; font-weight:400; background:transparent; "
+        "margin-left:6px; padding-left:10px; border-left:1px solid #e0e4e8;");
+    leftLayout->addWidget(m_versionLabel);
+
+    // 工具统计 + 清点/详情入口：紧跟版本号右侧，窄屏下统计文本省略避免挤断右侧用户信息
+    // 用容器包装，登录页随用户信息区一并隐藏（统计属登录后的业务数据）
+    m_statsArea = new QWidget();
+    m_statsArea->setStyleSheet("background:transparent;");
+    QHBoxLayout* statsLayout = new QHBoxLayout(m_statsArea);
+    statsLayout->setSpacing(8);
+    statsLayout->setContentsMargins(6, 0, 0, 0);
+
+    m_statsLabel = new QLabel(QStringLiteral("共 -- 个工具 · 已借出 -- · 在库 --"));
+    m_statsLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+    m_statsLabel->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+    m_statsLabel->setMaximumWidth(230);  // 限宽，1024宽下让位给右侧用户信息区
+    m_statsLabel->setStyleSheet(
+        "color:#8a8a8a; " + StyleHelper::fontSize(StyleHelper::Token::FontCaption) + "background:transparent; font-weight:400;");
+    statsLayout->addWidget(m_statsLabel);
+
+    QFrame* statsDivider = new QFrame();
+    statsDivider->setFrameShape(QFrame::VLine);
+    statsDivider->setFixedSize(2, 20);
+    statsDivider->setStyleSheet("background:#e0e4e8; border:none;");
+    statsLayout->addWidget(statsDivider);
+
+    // 清点/详情按钮：与"维护"按钮同款灰色胶囊样式，padding 更紧凑
+    const QString capsuleBtnStyle =
+        "QPushButton { "
+        "  color:#666666; " + StyleHelper::fontSize(StyleHelper::Token::FontCaption) + " font-weight:500; "
+        "  border:none; border-radius:18px; min-height:36px; "
+        "  background:transparent; padding:0 8px; "
+        "}"
+        "QPushButton:hover { "
+        "  background:#f0f0f0; color:#333333; "
+        "}"
+        "QPushButton:pressed { "
+        "  background:#e8e8e8; "
+        "}";
+    m_clearBtn = new QPushButton(QStringLiteral("清点"));
+    m_clearBtn->setCursor(Qt::PointingHandCursor);
+    m_clearBtn->setFixedHeight(36);
+    m_clearBtn->setStyleSheet(capsuleBtnStyle);
+    connect(m_clearBtn, &QPushButton::clicked, this, &TopBar::clearRequested);
+    statsLayout->addWidget(m_clearBtn);
+
+    m_detailBtn = new QPushButton(QStringLiteral("详情"));
+    m_detailBtn->setCursor(Qt::PointingHandCursor);
+    m_detailBtn->setFixedHeight(36);
+    m_detailBtn->setStyleSheet(capsuleBtnStyle);
+    connect(m_detailBtn, &QPushButton::clicked, this, &TopBar::detailRequested);
+    statsLayout->addWidget(m_detailBtn);
+
+    leftLayout->addWidget(m_statsArea);
 
     // "主页"按钮：子页面快速返回功能导航主页（登录页与导航页隐藏，由 MainWindow 控制）
     m_homeBtn = new QPushButton(QStringLiteral("🏠 主页"));
@@ -98,8 +150,8 @@ void TopBar::setupUI() {
     m_homeBtn->setVisible(false);
     m_homeBtn->setStyleSheet(
         "QPushButton { "
-        "  color:#666666; " + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " font-weight:500; "
-        "  border:none; border-radius:18px; "
+        "  color:#666666; " + StyleHelper::fontSize(StyleHelper::Token::FontCaption) + " font-weight:500; "
+        "  border:none; border-radius:18px; min-height:36px; "
         "  background:transparent; padding:0 10px; "
         "}"
         "QPushButton:hover { "
@@ -111,23 +163,11 @@ void TopBar::setupUI() {
     connect(m_homeBtn, &QPushButton::clicked, this, &TopBar::homeClicked);
     leftLayout->addWidget(m_homeBtn);
 
-    // 软件版本号标签，放在面包屑后面，蓝色徽章风格
-    // 版本号从AppConfig读取（非硬编码），用户可在exe同级system.ini中修改
-    m_versionLabel = new QLabel();
-    // 小米极简风格：淡灰色文字+左侧细线分隔，不抢眼但精致
-    m_versionLabel->setStyleSheet(
-        "color:#b0b8c1; font-size:11px; font-weight:400; background:transparent; "
-        "margin-left:6px; padding-left:10px; border-left:1px solid #e0e4e8;");
-    leftLayout->addWidget(m_versionLabel);
-    // 版本号由页面层读取配置后经 setVersionText() 注入（组件不读 AppConfig）
-
     layout->addLayout(leftLayout);
     layout->addStretch();
 
     // ── 右侧：时钟 + 用户信息 + 退出 ──
-    // 用容器包装，登录页隐藏
-    // 小米/Apple极简风格重设计：
-    // 去掉所有"·"分隔点和竖线，按钮去边框改hover背景，增加呼吸感
+    // 用容器包装，登录页隐藏；按钮为无边框文字样式，hover时显示浅色胶囊背景
     m_rightArea = new QWidget();
     m_rightArea->setStyleSheet("background:transparent;");
     QHBoxLayout* rightLayout = new QHBoxLayout(m_rightArea);
@@ -141,7 +181,7 @@ void TopBar::setupUI() {
     // 电池电量指示器
     m_batteryLabel = new QLabel();
     m_batteryLabel->setStyleSheet(
-        "color:#8a8a8a; " + StyleHelper::fontSize(StyleHelper::Token::FontSmall) + "background:transparent; font-weight:400;"
+        "color:#8a8a8a; " + StyleHelper::fontSize(StyleHelper::Token::FontCaption) + "background:transparent; font-weight:400;"
         "padding:4px 10px; border-radius:14px;");
     m_batteryLabel->setAlignment(Qt::AlignCenter);
     rightLayout->addWidget(m_batteryLabel);
@@ -149,41 +189,25 @@ void TopBar::setupUI() {
     // 实时时钟 — 淡灰色小字，弱化不抢眼，不带任何装饰背景
     m_clockLabel = new QLabel();
     m_clockLabel->setStyleSheet(
-        "color:#8a8a8a; " + StyleHelper::fontSize(StyleHelper::Token::FontSmall) + "background:transparent; font-weight:400;");
+        "color:#8a8a8a; " + StyleHelper::fontSize(StyleHelper::Token::FontCaption) + "background:transparent; font-weight:400;");
     m_clockLabel->setAlignment(Qt::AlignCenter);
     rightLayout->addWidget(m_clockLabel);
 
-    // 用户信息区：头像 + 姓名，自然衔接无需分隔点
-    QHBoxLayout* userLayout = new QHBoxLayout();
-    userLayout->setSpacing(10);
-
-    // 用户头像（渐变圆形，36px精致尺寸）
-    m_userAvatar = new QLabel();
-    m_userAvatar->setFixedSize(36, 36);
-    m_userAvatar->setAlignment(Qt::AlignCenter);
-    m_userAvatar->setStyleSheet(
-        "background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
-        "stop:0 #4da3ff,stop:1 #6c5ce7);"
-        "color:#ffffff; " + StyleHelper::fontSize(StyleHelper::Token::FontInput) + " font-weight:600; "
-        "border-radius:18px;");
-    userLayout->addWidget(m_userAvatar);
-
+    // 用户信息区：仅显示姓名，自然衔接无需分隔点
     m_userNameLabel = new QLabel(QStringLiteral("未登录"));
     m_userNameLabel->setStyleSheet(
-        "color:#1a1a2e; " + StyleHelper::fontSize(StyleHelper::Token::FontLabel) + " font-weight:600; background:transparent;");
-    userLayout->addWidget(m_userNameLabel);
-
-    rightLayout->addLayout(userLayout);
+        "color:#1a1a2e; " + StyleHelper::fontSize(StyleHelper::Token::FontSmall) + " font-weight:600; background:transparent;");
+    rightLayout->addWidget(m_userNameLabel);
 
     // 小米极简按钮：无边框纯文字，hover时浅色背景胶囊形
-    // 帮助按钮：与注销同款灰色样式，紧邻退出按钮，点击全屏打开操作手册
-    QPushButton* helpBtn = new QPushButton(QStringLiteral("帮助"));
+    // 维护按钮：与注销同款灰色样式，点击全屏打开维护弹窗
+    QPushButton* helpBtn = new QPushButton(QStringLiteral("维护"));
     helpBtn->setCursor(Qt::PointingHandCursor);
     helpBtn->setFixedHeight(36);
     helpBtn->setStyleSheet(
         "QPushButton { "
-        "  color:#666666; " + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " font-weight:500; "
-        "  border:none; border-radius:18px; "
+        "  color:#666666; " + StyleHelper::fontSize(StyleHelper::Token::FontCaption) + " font-weight:500; "
+        "  border:none; border-radius:18px; min-height:36px; "
         "  background:transparent; padding:0 10px; "
         "}"
         "QPushButton:hover { "
@@ -201,8 +225,8 @@ void TopBar::setupUI() {
     logoutBtn->setFixedHeight(36);
     logoutBtn->setStyleSheet(
         "QPushButton { "
-        "  color:#666666; " + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " font-weight:500; "
-        "  border:none; border-radius:18px; "
+        "  color:#666666; " + StyleHelper::fontSize(StyleHelper::Token::FontCaption) + " font-weight:500; "
+        "  border:none; border-radius:18px; min-height:36px; "
         "  background:transparent; padding:0 10px; "
         "}"
         "QPushButton:hover { "
@@ -214,58 +238,22 @@ void TopBar::setupUI() {
     connect(logoutBtn, &QPushButton::clicked, this, &TopBar::logoutClicked);
     rightLayout->addWidget(logoutBtn);
 
-    // 退出按钮：红色文字强调，hover红色背景白字
-    QPushButton* exitBtn = new QPushButton(QStringLiteral("退出"));
-    exitBtn->setCursor(Qt::PointingHandCursor);
-    exitBtn->setFixedHeight(36);
-    exitBtn->setStyleSheet(
-        "QPushButton { "
-        "  color:#e74c3c; " + StyleHelper::fontSize(StyleHelper::Token::FontBody) + " font-weight:600; "
-        "  border:none; border-radius:18px; "
-        "  background:transparent; padding:0 10px; "
-        "}"
-        "QPushButton:hover { "
-        "  background:#e74c3c; color:#ffffff; "
-        "}"
-        "QPushButton:pressed { "
-        "  background:#c0392b; color:#ffffff; "
-        "}");
-    connect(exitBtn, &QPushButton::clicked, this, &TopBar::exitSystemClicked);
-    rightLayout->addWidget(exitBtn);
-
     layout->addWidget(m_rightArea);
 }
 
 /**
- * @brief
- * @param name 名称字符串
+ * @brief 设置顶栏显示的用户姓名
+ * @param name 用户姓名，为空时显示"未登录"
  */
 void TopBar::setUserName(const QString& name) {
-    m_userNameLabel->setText(name);
-    if (!name.isEmpty()) {
-        m_userAvatar->setText(name.left(1));
-    } else {
-        m_userAvatar->setText("?");
-    }
-}
-
-/**
- * @brief
- * @param title 标题文本
- */
-void TopBar::setPageTitle(const QString& title) {
-    if (title.isEmpty()) {
-        m_pageTitle->setText("");
-    } else {
-        m_pageTitle->setText(QStringLiteral("  /  ") + title);
-    }
+    m_userNameLabel->setText(name.isEmpty() ? QStringLiteral("未登录") : name);
 }
 
 /**
  * @brief 刷新顶栏时钟与日期显示
  */
 void TopBar::updateClock() {
-    // 显示格式：10-16 22:33（去掉年份与秒，避免1024宽顶栏下被挤断）
+    // 显示格式：10-16 22:33（不显示年份与秒，适配1024宽顶栏）
     m_clockLabel->setText(
         QDateTime::currentDateTime().toString("MM-dd HH:mm"));
 }
@@ -326,16 +314,25 @@ void TopBar::updateBatteryStatus() {
 
     m_batteryLabel->setText(QStringLiteral("%1 %2").arg(icon, percentStr));
     m_batteryLabel->setStyleSheet(QString(
-        "color:%1; " + StyleHelper::fontSize(StyleHelper::Token::FontSmall) + "background:transparent; font-weight:500;"
+        "color:%1; " + StyleHelper::fontSize(StyleHelper::Token::FontCaption) + "background:transparent; font-weight:500;"
         "padding:4px 10px; border-radius:14px;").arg(color));
 }
 
 /**
- * @brief 登录页隐藏右侧用户信息区（时间/用户名/退出）
+ * @brief 控制登录后才显示的信息区（右侧用户信息与左侧工具统计）显隐
  * @param visible 是否可见，true 显示 false 隐藏
  */
 void TopBar::setUserAreaVisible(bool visible) {
     if (m_rightArea) m_rightArea->setVisible(visible);
+    setStatsVisible(visible);
+}
+
+/**
+ * @brief 控制工具统计与清点/详情入口显隐（登录页隐藏）
+ * @param visible 是否可见，true 显示 false 隐藏
+ */
+void TopBar::setStatsVisible(bool visible) {
+    if (m_statsArea) m_statsArea->setVisible(visible);
 }
 
 /**
@@ -353,4 +350,14 @@ void TopBar::setHomeButtonVisible(bool visible) {
 void TopBar::setVersionText(const QString& version) {
     if (!m_versionLabel) return;
     m_versionLabel->setText(version);
+}
+
+/**
+ * @brief 外部注入工具统计文本，超宽时以省略号收尾避免挤断顶栏
+ * @param text 统计文本（总数/已借出/在库，总数不含 checked_out）
+ */
+void TopBar::setStatsText(const QString& text) {
+    if (!m_statsLabel) return;
+    QFontMetrics metrics(m_statsLabel->font());
+    m_statsLabel->setText(metrics.elidedText(text, Qt::ElideRight, m_statsLabel->maximumWidth()));
 }

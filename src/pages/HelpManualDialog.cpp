@@ -1,4 +1,4 @@
-#include "utils/StyleHelper.h"
+﻿#include "utils/StyleHelper.h"
 /**
  * @file HelpManualDialog.cpp
  * @brief 操作手册对话框实现 — 全屏窗口 + QTextBrowser 加载qrc内置HTML手册

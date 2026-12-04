@@ -27,6 +27,7 @@
 #include <QWidget>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QElapsedTimer>
 
 class BaseDialog : public QDialog {
     Q_OBJECT
@@ -83,17 +84,6 @@ public:
     static void centerAndKeep(QWidget* dialog);
 
     /**
-     * @brief 排空当前事件派发，让已入队的事件先处理完再返回
-     * @param 无输入参数
-     * @return 无返回值
-     * @note 模态对话框若在按钮/触摸事件的派发栈内被同步 exec()，会压在派发栈上，
-     *   引发弹窗尺寸协商异常或界面假死。本方法用 QEventLoop + QTimer::singleShot(0)
-     *   让本轮派发先结束、在干净的事件循环轮次里继续；各弹出对话框在 exec() 之前调用。
-     *   仅限主线程（GUI 线程）调用：QEventLoop 依赖当前线程的事件分发能力。
-     */
-    static void drainEventDispatch();
-
-    /**
      * @brief 显示与隐藏切换：首次显示前先按布局尺寸预约居中位置
      * @param visible true=显示，false=隐藏
      *
@@ -113,6 +103,9 @@ protected:
     /** ESC键关闭 */
     void keyPressEvent(QKeyEvent* event) override;
 
+    /** 关闭事件：显示后短窗口内忽略系统投递的关闭，避免触屏同手势尾事件立即关窗 */
+    void closeEvent(QCloseEvent* event) override;
+
 private:
     void buildBaseUI(int cardWidth);
 
@@ -121,6 +114,7 @@ private:
     QHBoxLayout* m_buttonLayout;
     QWidget*     m_buttonArea;
     QLabel*      m_titleLabel;
+    QElapsedTimer m_shownAt;
 };
 
 #endif // BASEDIALOG_H

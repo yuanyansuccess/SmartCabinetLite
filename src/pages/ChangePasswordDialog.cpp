@@ -6,12 +6,12 @@
 #include "ChangePasswordDialog.h"
 #include "components/NumKeypad.h"
 #include "components/MessageDialog.h"
+#include "components/DelayedComboBox.h"
 #include "controller/UserController.h"
 #include "common/Constants.h"
 #include "common/UserInputValidator.h"
 #include "utils/StyleHelper.h"
 #include "utils/LayoutHelper.h"
-#include <QComboBox>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFrame>
@@ -31,7 +31,7 @@ ChangePasswordDialog::ChangePasswordDialog(QWidget* parent)
 ChangePasswordDialog::~ChangePasswordDialog() = default;
 
 /**
- * @brief 构建对话框内容：用户名下拉、三行密码输入、规则提示、安全键盘与底部按钮
+ * @brief 构建对话框内容：姓名下拉框、三行密码输入、规则提示、安全键盘与底部按钮
  */
 void ChangePasswordDialog::setupContent() {
     auto* cl = contentLayout();
@@ -93,29 +93,37 @@ void ChangePasswordDialog::setupContent() {
 }
 
 /**
- * @brief 构建用户名下拉框，样式与登录页一致，显示姓名、账号与 userId 随项携带
+ * @brief 构建姓名下拉框：标签+圆角下拉框，展开后点选用户
  */
 void ChangePasswordDialog::buildUserCombo() {
     auto* label = new QLabel(QStringLiteral("姓名"));
     label->setStyleSheet(StyleHelper::labelText());
     contentLayout()->addWidget(label);
 
-    m_userCombo = new QComboBox();
-    m_userCombo->setObjectName("changeUserCombo");
+    m_userCombo = new DelayedComboBox();
+    m_userCombo->setObjectName(QStringLiteral("changeUserCombo"));
     m_userCombo->setMinimumHeight(StyleHelper::Token::ControlHeightTouch);
-    m_userCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    m_userCombo->setStyleSheet(QString(
-        "QComboBox{border:2px solid #e0e0e0;border-radius:12px;padding:0 16px;"
-        "" + StyleHelper::fontSize(StyleHelper::Token::FontInput) + ";color:#1a1a2e;background:#fff;}"
-        "QComboBox:hover{border-color:#4da3ff;}"
+    m_userCombo->setCursor(Qt::PointingHandCursor);
+    m_userCombo->setStyleSheet(
+        "QComboBox{border:2px solid " + StyleHelper::borderColor() +
+        ";border-radius:12px;padding:0 16px;" + StyleHelper::fontSize(StyleHelper::Token::FontInput) +
+        "color:" + StyleHelper::textColor() +
+        ";background:" + StyleHelper::whiteColor() +
+        ";min-height:" + QString::number(StyleHelper::Token::ControlHeightTouch) +
+        "px;}"
+        "QComboBox:hover{border-color:" + StyleHelper::primaryColor() + ";}"
         "QComboBox::drop-down{border:none;width:36px;}"
-        "QComboBox QAbstractItemView{" + StyleHelper::fontSize(StyleHelper::Token::FontInput) + ";color:#1a1a2e;}"));
+        "QComboBox QAbstractItemView{border:2px solid " + StyleHelper::borderColor() +
+        ";border-radius:12px;background:" + StyleHelper::whiteColor() +
+        ";" + StyleHelper::fontSize(StyleHelper::Token::FontInput) +
+        "color:" + StyleHelper::textColor() +
+        ";min-height:" + QString::number(StyleHelper::Token::ControlHeightTouch) + "px;}");
     loadUsers();
     contentLayout()->addWidget(m_userCombo);
 }
 
 /**
- * @brief 加载全部启用用户：显示姓名，登录账号存 UserRole，userId 存 UserRole+1
+ * @brief 刷新姓名下拉框：仅列启用用户，显示姓名并携带用户编号
  */
 void ChangePasswordDialog::loadUsers() {
     if (!m_userCombo) return;
@@ -124,9 +132,7 @@ void ChangePasswordDialog::loadUsers() {
     const UserController::PageResult result = ctrl.getUserList(
         1, SC::PAGE_SIZE_UNLIMITED, QString(), SC::USER_ACTIVE);
     for (const User& user : result.list) {
-        const int index = m_userCombo->count();
-        m_userCombo->addItem(user.realName, user.username);
-        m_userCombo->setItemData(index, user.userId, Qt::UserRole + 1);
+        m_userCombo->addItem(user.realName, user.userId);
     }
 }
 
@@ -198,9 +204,7 @@ void ChangePasswordDialog::openKeypad(QLineEdit* edit) {
 void ChangePasswordDialog::onSubmit() {
     if (m_keypad) m_keypad->hide();
 
-    const int userId = m_userCombo
-                     ? m_userCombo->itemData(m_userCombo->currentIndex(), Qt::UserRole + 1).toInt()
-                     : 0;
+    const int userId = m_userCombo ? m_userCombo->currentData().toInt() : 0;
     const QString oldPwd = m_oldPwdEdit ? m_oldPwdEdit->text() : QString();
     const QString newPwd = m_newPwdEdit ? m_newPwdEdit->text() : QString();
     const QString confirmPwd = m_confirmPwdEdit ? m_confirmPwdEdit->text() : QString();

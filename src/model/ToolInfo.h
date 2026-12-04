@@ -12,6 +12,8 @@ struct ToolInfo {
     int     toolId       = 0;
     int     mappingId    = 0;  // 位置映射ID（位置唯一标识）
     QString toolCode;
+    QString aircraftNo;  // 飞机号，2位数字（如"01"），与序号拼接成5位空军编号
+    QString serialNo;    // 序号，3位数字（如"001"），与飞机号拼接成5位空军编号
     QString toolName;
     QString spec;
     int     categoryId   = 0;

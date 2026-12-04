@@ -250,6 +250,7 @@ void UserManagementPage::createUserDialog() {
  * @brief 处理用户
  */
 void UserManagementPage::onAddUser() {
+    if (m_userDialog && m_userDialog->isVisible()) return;
     m_editUserId = 0;
     createUserDialog();  // 独立初始化，不弹窗
     m_userDialog->setDialogTitle(QStringLiteral("新增用户"));
@@ -260,15 +261,30 @@ void UserManagementPage::onAddUser() {
     // 新增用户不输入口令：系统统一使用初始密码，口令相关行均隐藏
     if (m_dlgPasswordRow) m_dlgPasswordRow->setVisible(false);
     if (m_dlgResetPwdBtn) m_dlgResetPwdBtn->setVisible(false);
-    if (m_dlgFaceBtn) m_dlgFaceBtn->setVisible(false);
-    // 编辑态曾把对话框最小高度顶大；隐藏行后必须先释放该最小高度约束，
-    // 否则 adjustSize() 会把结果 expandedTo(minimumSize()) 而被卡住缩不回去
-    // （表现为行之间出现一大段留白）。只重置高度，宽度由 setFixedWidth 保持不变。
+    if (m_dlgFaceBtn) {
+        m_dlgFaceBtn->setText(QStringLiteral("人脸录入"));
+        m_dlgFaceBtn->setVisible(false);
+    }
+    // 新增态尺寸只由当前可见内容决定：编辑态显示过的按钮会留下布局最小尺寸，
+    // 隐藏后先让布局重新计算并释放高度约束，避免对话框沿用编辑态的占位尺寸。
+    m_userDialog->setFixedWidth(m_userDialog->minimumWidth());
     m_userDialog->setMinimumHeight(0);
+    m_userDialog->setMaximumHeight(QWIDGETSIZE_MAX);
+    if (QLayout* dialogLayout = m_userDialog->layout()) {
+        dialogLayout->invalidate();
+        dialogLayout->activate();
+    }
     m_userDialog->adjustSize();
     // 尺寸定型后先算好居中位置再显示：避免窗口管理器在映射时按级联规则把弹窗推到右下角
     BaseDialog::centerOnParent(m_userDialog);
-    m_userDialog->exec();
+    // 从鼠标释放事件派发栈里延后一轮再进模态循环，避免同手势尾部事件把新窗口判为外部点击而关掉
+    QTimer::singleShot(0, m_userDialog, [this]() {
+        if (m_userDialog->isVisible()) return;
+        m_userDialog->show();
+        m_userDialog->raise();
+        m_userDialog->activateWindow();
+        m_userDialog->exec();
+    });
 }
 
 /**
@@ -276,6 +292,7 @@ void UserManagementPage::onAddUser() {
  * @param userId 用户唯一标识 user_id
  */
 void UserManagementPage::onEditUser(int userId) {
+    if (m_userDialog && m_userDialog->isVisible()) return;
     m_editUserId = userId;
   // 通过UserController替代直接调用db/UserDAO
     UserController ctrl;
@@ -308,7 +325,13 @@ void UserManagementPage::onEditUser(int userId) {
     m_userDialog->adjustSize();
     // 尺寸定型后先算好居中位置再显示：避免窗口管理器在映射时按级联规则把弹窗推到右下角
     BaseDialog::centerOnParent(m_userDialog);
-    m_userDialog->exec();
+    QTimer::singleShot(0, m_userDialog, [this]() {
+        if (m_userDialog->isVisible()) return;
+        m_userDialog->show();
+        m_userDialog->raise();
+        m_userDialog->activateWindow();
+        m_userDialog->exec();
+    });
 }
 
 /**

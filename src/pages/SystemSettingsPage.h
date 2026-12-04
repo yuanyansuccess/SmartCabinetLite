@@ -4,7 +4,7 @@
  * @author 袁燕
  *
  * 实现系统设置页各项设置功能，与后台功能保持一致
- * 布局：双列网格（网络配置/告警参数/借还设置/备份管理）
+ * 布局：三个分页（告警参数/借还设置/备份管理）
  * 顶部工具栏：保存全部设置按钮
  */
 #pragma once
@@ -34,7 +34,6 @@ public:
 
 private slots:
     void onSaveAll();
-    void onSaveNetwork();
     void onSaveAlert();
     void onSaveBorrow();
     void onSaveBackup();
@@ -47,16 +46,12 @@ private:
     bool eventFilter(QObject* watched, QEvent* event);
     // QStackedWidget切换，去掉highlightPanel和滚动
     void switchTab(int index);
-    // 更新按钮组样式（断电告警/网口速率/组网模式/人脸灵敏度/备份周期）
-    void updatePowerAlarmBtnStyles();
-    void updateSpeedBtnStyles();
-    void updateModeBtnStyles();
+    // 更新按钮组样式（备份周期）
     void updateBackupPeriodBtnStyles();
     // 统一设置一组按钮的选中态样式（选中用主色，其余用默认色）
     void applyButtonGroupStyle(QPushButton* const* buttons, int count, int selectedIndex);
 
-    // 创建四个面板
-    QWidget* createNetworkPanel();
+    // 创建三个面板
     QWidget* createAlertPanel();
     QWidget* createBorrowPanel();
     QWidget* createBackupPanel();
@@ -81,53 +76,19 @@ private:
      */
     void startMysqlDumpBackup(const QString& backupPath,
                               const std::function<void(bool, const QString&)>& onFinished);
-    // 跨平台配置有线网卡（Windows用netsh，麒麟用ip/ethtool/nmcli），仅配置有线网卡
-    // @param speedMode 网口速率：0=1000M自适应，1=100M全双工（麒麟侧通过ethtool/nmcli落地）
-    void applyNetworkConfig(const QString& ip, const QString& mask,
-                            const QString& gateway, const QString& dns,
-                            int speedMode = 0);
-    // 获取第一块有线网卡名称（用于网络配置定位）
-    QString detectWiredInterfaceName();
-
     // 选项卡
     int m_activeTabIndex = 0;
     QList<QLabel*> m_tabLabels;
     QStackedWidget* m_stackedWidget = nullptr;  // 替代QScrollArea
-    // 四个面板引用
-    QWidget* m_networkPanel = nullptr;
+    // 面板引用
     QWidget* m_backupPanel = nullptr;
 
     // 顶部工具栏按钮
     QPushButton* m_saveAllBtn = nullptr;
 
-    // 网络配置
-    QLineEdit* m_ipEdit = nullptr;
-    QLineEdit* m_maskEdit = nullptr;
-    QLineEdit* m_gatewayEdit = nullptr;
-    QLineEdit* m_dnsEdit = nullptr;
-    // 网口速率为按钮组
-    QPushButton* m_speedBtn1 = nullptr;
-    QPushButton* m_speedBtn2 = nullptr;
-    int m_speedMode = 0;  // 0=1000M自适应, 1=100M全双工
-    // 组网模式为按钮组
-    QPushButton* m_modeBtn1 = nullptr;
-    QPushButton* m_modeBtn2 = nullptr;
-    int m_networkMode = 0;  // 0=单机运行, 1=组网管理
-    QLineEdit* m_serverEdit = nullptr;
-
     // 告警参数
-    QSlider* m_buzzerSlider = nullptr;
-    QLabel* m_buzzerValueLabel = nullptr;
-    QCheckBox* m_ledCheck = nullptr;
-    QSpinBox* m_overdueSpin = nullptr;
-    QSpinBox* m_doorTimeoutSpin = nullptr;
-    QCheckBox* m_visionCheck = nullptr;
-    // 断电告警方式为按钮组
-    QPushButton* m_powerAlarmBtn1 = nullptr;  // 声光同时告警
-    QPushButton* m_powerAlarmBtn2 = nullptr;  // 仅灯光
-    QPushButton* m_powerAlarmBtn3 = nullptr;  // 仅声音
-    int m_powerAlarmMode = 0;  // 0=声光同时, 1=仅灯光, 2=仅声音
-    QCheckBox* m_autoConfirmCheck = nullptr;
+    QSpinBox* m_overdueSpin = nullptr;       // 逾期告警阈值（小时）
+    QSpinBox* m_idleLogoutSpin = nullptr;  // 无操作自动退出时长（分钟）
 
     // 借还设置
     QSpinBox* m_defaultPeriodSpin = nullptr;
@@ -144,7 +105,6 @@ private:
     QPushButton* m_backupBtn3 = nullptr;
     int m_backupPeriod = 0;  // 0=每日, 1=每周一, 2=每周日
     QLineEdit* m_backupPathEdit = nullptr;
-    QSpinBox* m_cacheHoursSpin = nullptr;
     QTimer* m_backupTimer = nullptr;   // 自动备份调度定时器（SystemSettingsPage 常驻，随程序生命周期运行）
     bool    m_backingUp = false;       // 防止自动/保存触发并发启动多个 mysqldump
 
@@ -159,17 +119,13 @@ private:
     // ── 设置快照（进入页面时备份，未保存离开时还原）──
     // 基础类型一律给初值：快照若带着随机值，还原时会把随机值写回界面
     struct SettingsSnapshot {
-        // 网络配置
-        QString ip, mask, gateway, dns, server;
-        int speedMode = 0, networkMode = 0;
         // 告警参数
-        int buzzerVol = 0, overdueHours = 0, doorTimeoutSec = 0, powerAlarmMode = 0;
-        bool ledAlert = false, visionAlert = false, autoConfirm = false;
+        int overdueHours = 0, idleLogoutMinutes = 0;
         // 借还设置
         int defaultPeriod = 0, returnBuffer = 0, brightness = 0;
         // 备份管理
         bool autoBackup = false;
-        int backupPeriod = 0, cacheHours = 0;
+        int backupPeriod = 0;
         QString backupPath;
     } m_snapshot;
 };
