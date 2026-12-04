@@ -177,6 +177,14 @@ public:
     // 入参：toolId/cabinetId/layer/position定位, status初始状态（默认SC::TOOL_PENDING）
     // 返回：插入成功返回true
     bool        insertPositionMapping(int toolId, int cabinetId, const QString& layer, const QString& position, const QString& status = SC::TOOL_PENDING);
+    // 本机组柜内当前没有工具的已登记货位（工具导入模板的可选位置）
+    // 入参：machineGroupId机组编号（<=0 返回空数组）
+    // 返回：QJsonArray 每项含mappingId/cabinetId/cabinetName/layer/position/posDisplay
+    QJsonArray  findAvailablePositions(int machineGroupId);
+    // 把已有货位记录分配给新工具并置为在库（导入复用空货位，不新增重复货位）
+    // 入参：mappingId货位记录编号, toolId新工具ID
+    // 返回：货位原状态非在库且更新成功返回true
+    bool        bindAvailablePosition(int mappingId, int toolId);
     // 在库位置明细（出库下拉用）
     // 入参：machineGroupId机组
     // 返回：QJsonArray 每项{mappingId,toolId,toolCode,toolName,cabinetName,layer,position,posDisplay}

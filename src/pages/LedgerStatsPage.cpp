@@ -64,7 +64,7 @@ void LedgerStatsPage::setupUI() {
         dlg.exec();
     });
 
-    // 工具导入：弹出与人员导入一致的界面框架，导入规则确定后再补文件解析与入库
+    // 工具导入：弹出批量导入工具对话框
     connect(ui->importToolBtn, &QPushButton::clicked, this, [this]() {
         ToolImportDialog dlg(this);
         dlg.exec();

@@ -123,7 +123,7 @@ void ToolDetailDialog::loadTools() {
     for (int i = 0; i < tools.size(); ++i) {
         const ToolInfo& tool = tools.at(i);
 
-        // 空军编号 = 飞机号 + 序号，两者皆空时回退显示工具编号
+        // 有飞机号与序号时显示拼接值，否则显示空军编号（tool_code）
         QString airNo = tool.aircraftNo + tool.serialNo;
         if (airNo.isEmpty()) {
             airNo = tool.toolCode;

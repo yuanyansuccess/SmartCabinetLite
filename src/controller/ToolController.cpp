@@ -7,6 +7,10 @@
 #include <QDebug>
 #include "common/Constants.h"
 
+/**
+ * @brief 构造工具控制层对象
+ * @param parent 父对象指针，作为 Qt 对象树父节点接管所有权
+ */
 ToolController::ToolController(QObject* parent) : QObject(parent) {}
 
 /**
@@ -16,6 +20,8 @@ ToolController::ToolController(QObject* parent) : QObject(parent) {}
  * @param keyword 关键字，为空不过滤
  * @param category 分类，为空不过滤
  * @param cabinet 柜体，为空不过滤
+ * @param status 工具状态，为空不过滤
+ * @param machineGroup 机组名称，为空不过滤
  * @return 含 list 数组与 total 总数的分页结果
  */
 ToolController::PageResult ToolController::getToolList(int page, int pageSize,
@@ -55,6 +61,27 @@ int ToolController::addToolWithPosition(const ToolInfo& tool, int cabinetId,
     if (id <= 0) return -1;
     // 建档即定位置：建立 in_stock 映射；位置被占用则回滚主档（删主档、返回-1）
     if (!m_toolDao.insertPositionMapping(id, cabinetId, layer, position, SC::TOOL_IN_STOCK)) {
+        m_toolDao.deleteToolById(id);
+        return -1;
+    }
+    return id;
+}
+
+/**
+ * @brief 导入工具并复用柜内没有工具的货位；建档与货位绑定要么都成要么都不做
+ * @param tool 待建档的工具信息（toolCode/ toolName/ spec/ machineGroupId 必填）
+ * @param mappingId 已登记且当前没有工具的货位记录编号
+ * @return 新工具ID；编号重复、货位已被占用或写入失败返回 -1（已建主档会被删掉）
+ */
+int ToolController::importToolToAvailablePosition(const ToolInfo& tool, int mappingId)
+{
+    if (!validateToolCode(tool.toolCode) || mappingId <= 0) return -1;
+    ToolInfo t = tool;
+    t.currentQty = t.totalQty;
+    t.status = SC::TOOL_IN_STOCK;
+    int id = m_toolDao.insertTool(t);
+    if (id <= 0) return -1;
+    if (!m_toolDao.bindAvailablePosition(mappingId, id)) {
         m_toolDao.deleteToolById(id);
         return -1;
     }

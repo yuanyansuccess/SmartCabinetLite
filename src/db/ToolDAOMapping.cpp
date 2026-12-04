@@ -121,6 +121,65 @@ bool ToolDAO::insertPositionMapping(int toolId, int cabinetId, const QString& la
 }
 
 /**
+ * @brief 查询本机组柜内没有工具的已登记货位，供工具导入模板选择
+ * @param machineGroupId 机组编号；<=0 时直接返回空数组
+ * @return 货位数组，每项含 mappingId、cabinetId、cabinetName、layer、position、posDisplay
+ */
+QJsonArray ToolDAO::findAvailablePositions(int machineGroupId)
+{
+    QJsonArray arr;
+    if (machineGroupId <= 0) return arr;
+
+    QSqlDatabase db = getDb();
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral(
+        "SELECT m.mapping_id, m.cabinet_id, c.cabinet_name, m.layer, m.position "
+        "FROM tool_position_mapping m "
+        "JOIN tool_cabinet c ON m.cabinet_id=c.cabinet_id "
+        "JOIN tool_info t ON m.tool_id=t.tool_id "
+        "WHERE t.machine_group_id=? AND m.status<>? "
+        "ORDER BY m.layer, m.position"));
+    q.addBindValue(machineGroupId);
+    q.addBindValue(SC::TOOL_IN_STOCK);
+    if (!safeExec(q)) {
+        qWarning() << "[ToolDAO::findAvailablePositions] 查询可选货位失败";
+        return arr;
+    }
+    while (q.next()) {
+        QJsonObject obj;
+        obj["mappingId"]   = q.value(0).toInt();
+        obj["cabinetId"]   = q.value(1).toInt();
+        obj["cabinetName"] = q.value(2).toString();
+        obj["layer"]       = q.value(3).toString();
+        obj["position"]    = q.value(4).toString();
+        obj["posDisplay"]  = common::formatPosition(obj["cabinetName"].toString(),
+                                                    obj["layer"].toString(),
+                                                    obj["position"].toString());
+        arr.append(obj);
+    }
+    return arr;
+}
+
+/**
+ * @brief 把柜内没有工具的货位记录分配给新工具，并置为在库状态
+ * @param mappingId 货位记录编号
+ * @param toolId 新工具ID
+ * @return 货位当前非在库且更新成功返回true；货位不存在、已被占用或写入失败返回false
+ */
+bool ToolDAO::bindAvailablePosition(int mappingId, int toolId)
+{
+    QSqlDatabase db = getDb();
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("UPDATE tool_position_mapping SET tool_id=?, status=? "
+                             "WHERE mapping_id=? AND status<>?"));
+    q.addBindValue(toolId);
+    q.addBindValue(SC::TOOL_IN_STOCK);
+    q.addBindValue(mappingId);
+    q.addBindValue(SC::TOOL_IN_STOCK);
+    return safeExec(q) && q.numRowsAffected() > 0;
+}
+
+/**
  * @brief 按柜体名称前缀匹配出柜体ID（取排在最前面的一个）
  * @param prefix 柜体名称前缀，如 "A" 可匹配 "A柜""A区"等
  * @return 命中的柜体ID；没有匹配项时返回 -1

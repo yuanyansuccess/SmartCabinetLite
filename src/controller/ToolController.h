@@ -30,6 +30,8 @@ public:
     /// 建档同时落位置映射（位置必填，建档即定位置）
     int         addToolWithPosition(const ToolInfo& tool, int cabinetId,
                                    const QString& layer, const QString& position);
+    /// 导入工具并复用柜内没有工具的货位（编号校验+建档+货位绑定，失败回滚主档）
+    int         importToolToAvailablePosition(const ToolInfo& tool, int mappingId);
     /// 按柜体名称首字母（如"A"）解析柜体ID；找不到返回-1
     int         resolveCabinetId(const QString& cabLetter);
     bool        updateTool(const ToolInfo& tool);
